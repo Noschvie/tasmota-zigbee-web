@@ -191,6 +191,23 @@ func TestCommandState(t *testing.T) {
 	contains(t, get(handler, lampPath).Body.String(), "The device could not be renamed")
 }
 
+// The line for progress and errors is there before a command starts, so that
+// nothing moves when "Running…" appears.
+func TestStateLineKeepsItsPlace(t *testing.T) {
+	handler, store, _, _ := setup(t, "")
+	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Power: ptr(true), Dimmer: ptr(100)})
+	for _, path := range []string{"/", lampPath} {
+		idle := strings.Count(get(handler, path).Body.String(), `class="state-line"`)
+		store.BeginCommand(lamp, state.Power)
+		body := get(handler, path).Body.String()
+		contains(t, body, `<div class="state-line"><span class="command-state" role="status">Running…`)
+		if running := strings.Count(body, `class="state-line"`); idle == 0 || running != idle {
+			t.Errorf("%s: %d lines, %d while a command runs", path, idle, running)
+		}
+		store.EndCommand(lamp, "")
+	}
+}
+
 func TestPairingPage(t *testing.T) {
 	handler, store, _, _ := setup(t, "")
 	contains(t, get(handler, "/pairing").Body.String(), "Closed", `value="open"`, "Devices that join appear here.")

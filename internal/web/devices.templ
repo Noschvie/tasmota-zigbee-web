@@ -74,17 +74,19 @@ templ deviceRow(device DeviceView) {
 					if device.Readings != "" {
 						<span class="readings">{ device.Readings }</span>
 					}
-					if device.Running {
-						<span class="command-state" role="status">Running…</span>
-					} else if device.PowerProblem() != "" {
-						<span class="command-state failed" role="alert">{ device.PowerProblem() }</span>
-					} else if device.Readings != "" {
-						// the values say enough
-					} else if !device.Switchable {
-						<span class="command-state">Not switchable</span>
-					} else if device.Power == nil {
-						<span class="command-state">Not reported yet</span>
-					}
+					<div class="state-line">
+						if device.Running {
+							<span class="command-state" role="status">Running…</span>
+						} else if device.PowerProblem() != "" {
+							<span class="command-state failed" role="alert">{ device.PowerProblem() }</span>
+						} else if device.Readings != "" {
+							// the values say enough
+						} else if !device.Switchable {
+							<span class="command-state">Not switchable</span>
+						} else if device.Power == nil {
+							<span class="command-state">Not reported yet</span>
+						}
+					</div>
 				</div>
 			}
 		</td>

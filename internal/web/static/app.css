@@ -682,7 +682,7 @@ a.device-name { color: var(--accent-fg); }
 
 /* Power: Off | On with the last reported value pressed. While a command runs
    or the bridge is offline the buttons are locked. */
-.power { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.power { display: flex; min-width: 180px; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .segmented:has([type="submit"]) { border-color: var(--control-border); }
 .segment[type="submit"] { min-width: 52px; }
 .segment[type="submit"] + .segment { border-left-color: var(--control-border); }
@@ -690,6 +690,11 @@ a.device-name { color: var(--accent-fg); }
 .segment[type="submit"]:disabled { background: var(--surface-soft); color: var(--subtle); cursor: not-allowed; }
 .segment[type="submit"][aria-pressed="true"]:disabled { background: var(--surface-3); color: var(--muted); }
 .command-state { color: var(--muted); font-size: var(--fs-small); }
+/* The line for progress and errors below a control. It keeps its place while it
+   is empty, and its text has no influence on the width of the column, so that
+   nothing moves when a command starts or ends. */
+.state-line { min-height: calc(var(--fs-small) * var(--lh-body)); font-size: var(--fs-small); }
+.power > .state-line { width: 0; min-width: 100%; }
 .command-state.failed { max-width: 34ch; color: var(--bad); }
 @media (max-width: 56.25rem) {
 	.col-address { display: none; }
@@ -698,6 +703,7 @@ a.device-name { color: var(--accent-fg); }
 	.col-signal { display: none; }
 	.device-table th, .device-table td { padding-right: 8px; padding-left: 8px; }
 	.segment[type="submit"] { min-width: 44px; }
+	.power { min-width: 0; }
 	.status-segment { padding: 0 10px; }
 	.status-name { display: none; } /* no room next to the state */
 }
@@ -728,11 +734,11 @@ a.device-name { color: var(--accent-fg); }
 .field-list dd .cell-sub { font-weight: 400; }
 
 /* Controls: label, control and value in one line; on a phone below each other. */
-.controls { display: grid; gap: 18px; margin-top: 14px; }
+.controls { display: grid; gap: 8px; margin-top: 14px; }
 .control { display: grid; grid-template-columns: 130px minmax(0, 340px) minmax(0, 1fr); align-items: center; gap: 4px 16px; }
 .control-label { color: var(--muted); font-size: var(--fs-meta); font-weight: 500; }
 .control-value { font-size: var(--fs-body); font-weight: 500; font-variant-numeric: tabular-nums; }
-.control > .control-value ~ .command-state { grid-column: 2 / -1; }
+.control > .control-value ~ .state-line { grid-column: 2 / -1; }
 .slider input { display: block; width: 100%; height: var(--ctl-sm); margin: 0; accent-color: var(--accent); cursor: pointer; }
 .slider input:disabled { cursor: not-allowed; }
 .slider-ends { display: flex; justify-content: space-between; color: var(--subtle); font-size: var(--fs-small); }
@@ -815,9 +821,10 @@ dialog.dialog::backdrop { background: var(--backdrop); }
 @media (max-width: 44.99rem) {
 	.col-endpoint { display: none; }
 	.page-heading:has(.heading-actions) { flex-wrap: wrap; }
+	.controls { gap: 14px; }
 	.control { grid-template-columns: minmax(0, 1fr) auto; }
 	.control > .slider { grid-column: 1 / -1; grid-row: 2; }
-	.control > .command-state, .control > .control-value ~ .command-state { grid-column: 1 / -1; }
+	.control > .state-line, .control > .control-value ~ .state-line { grid-column: 1 / -1; }
 	a.device-name { position: relative; }
 	a.device-name::before { position: absolute; inset: -10px 0; content: ""; } /* 44 px to touch */
 }
