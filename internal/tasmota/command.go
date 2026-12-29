@@ -134,6 +134,10 @@ const EndpointGreenPower = 242
 // is not the topic. The key of the answer is the command name.
 func DeviceName() Command { return Command{Name: "DeviceName"} }
 
+// NetworkStatus asks for the host name and the IP address of the bridge. The
+// answer is Message.Network.
+func NetworkStatus() Command { return Command{Name: "Status", Payload: "5"} }
+
 // ListDevices asks for the short addresses and names of all devices.
 func ListDevices() Command { return Command{Name: "ZbStatus1"} }
 

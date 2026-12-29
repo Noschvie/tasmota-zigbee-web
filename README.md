@@ -9,7 +9,7 @@ can also remove devices.
 
 | Page | Content |
 |---|---|
-| Devices | Name of the bridge (its `DeviceName`, otherwise the topic), all devices with their state, power switch or readings |
+| Devices | Name of the bridge (its `DeviceName`, otherwise the topic), its host name and IP address with a link to the Tasmota web interface, all devices with their state, power switch or readings |
 | Device | Readings, power, brightness, color temperature, name, addresses, KNX group addresses, attributes, endpoints and clusters, probe, removal |
 | Groups | All groups with their devices, scenes and a power switch; new groups |
 | Group | Power, brightness and color temperature of all its devices, adding and removing devices, scenes |

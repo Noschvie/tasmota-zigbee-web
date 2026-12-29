@@ -240,13 +240,32 @@ func TestPairingPage(t *testing.T) {
 // The device name of the bridge replaces the topic, live on all pages.
 func TestBridgeName(t *testing.T) {
 	handler, store, _, _ := setup(t, "")
-	contains(t, get(handler, "/").Body.String(), "<span data-bridge-name>bridge</span>")
+	contains(t, get(handler, "/").Body.String(), `<span class="bridge-name">bridge</span>`)
 	contains(t, get(handler, "/service").Body.String(), `<dd class="text-value">–</dd>`, "<dd>bridge</dd>")
 	store.UpdateBridge(func(b *state.Bridge) { b.DeviceName = "Hallway <1>" })
-	contains(t, get(handler, "/").Body.String(), "<span data-bridge-name>Hallway &lt;1&gt;</span>", `data-name="Hallway &lt;1&gt;"`)
+	contains(t, get(handler, "/").Body.String(), `<span class="bridge-name">Hallway &lt;1&gt;</span>`)
 	contains(t, get(handler, "/service").Body.String(), `<dd class="text-value">Hallway &lt;1&gt;</dd>`, "<dd>bridge</dd>")
 	store.UpdateBridge(func(b *state.Bridge) { b.Presence = state.PresenceUnknown })
 	contains(t, get(handler, "/").Body.String(), "no online status for the topic bridge.")
+}
+
+// The IP address links to the web interface of the bridge, if it has one.
+func TestBridgeAddress(t *testing.T) {
+	handler, store, _, _ := setup(t, "")
+	const link = `href="http://192.0.2.10/" target="_blank"`
+	if body := get(handler, "/").Body.String(); strings.Contains(body, "bridge-host") || strings.Contains(body, "bridge-ip") {
+		t.Error("address shown before it is known")
+	}
+	network := tasmota.Network{Hostname: "tasmota-<1>", IPAddress: "192.0.2.10", WebServer: true}
+	store.UpdateBridge(func(b *state.Bridge) { b.Network = network })
+	contains(t, get(handler, "/").Body.String(), "tasmota-&lt;1&gt;", link)
+	network.WebServer = false
+	store.UpdateBridge(func(b *state.Bridge) { b.Network = network })
+	body := get(handler, "/").Body.String()
+	contains(t, body, `<span class="bridge-host">192.0.2.10</span>`)
+	if strings.Contains(body, link) {
+		t.Error("link to a web interface that is switched off")
+	}
 }
 
 func TestServicePage(t *testing.T) {
