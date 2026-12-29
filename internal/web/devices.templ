@@ -1,0 +1,96 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+templ DevicesPage(meta PageMeta, view DevicesView) {
+	@Layout(meta, view.Bridge) {
+		<div class="page-heading">
+			<div>
+				<h1>Devices</h1>
+				<p class="subtitle">Zigbee devices of the bridge { view.Bridge.Name }.</p>
+			</div>
+		</div>
+		<div class="notice warning" role="alert" data-live-lost hidden><strong>Live updates interrupted</strong>The page shows the last known state and reconnects by itself.</div>
+		@devicesLive(view)
+	}
+}
+
+// devicesLive is everything on the page that depends on the state (event
+// "snapshot").
+templ devicesLive(view DevicesView) {
+	<div id="live" class="panel-region">
+		if view.Bridge.NoticeTitle != "" {
+			<div class="notice" role="alert"><strong>{ view.Bridge.NoticeTitle }</strong>{ view.Bridge.NoticeText }</div>
+		}
+		if view.Bridge.OptionsText != "" {
+			<div class="notice warning" role="alert"><strong>Unsupported Tasmota options</strong>{ view.Bridge.OptionsText }</div>
+		}
+		<section class="panel table-panel" aria-label="Devices">
+			<p class="empty-hint">{ view.EmptyText() }</p>
+			<div class="table-scroll">
+				<table class="device-table">
+					<thead>
+						<tr>
+							<th>DEVICE</th>
+							<th class="col-address">ADDRESS</th>
+							<th>STATUS</th>
+							<th class="col-signal">SIGNAL</th>
+							<th>POWER</th>
+						</tr>
+					</thead>
+					<tbody data-device-rows>
+						for _, device := range view.Devices {
+							@deviceRow(device)
+						}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	</div>
+}
+
+// deviceRow is one device (event "device", answer to its actions).
+templ deviceRow(device DeviceView) {
+	<tr id={ device.RowID() } data-device data-revision={ device.Revision } data-sort={ device.SortKey }>
+		<td>
+			<span class="device-name">{ device.Label }</span>
+			if device.Model != "" {
+				<span class="cell-sub">{ device.Model }</span>
+			}
+		</td>
+		<td class="col-address device-address">
+			{ device.ShortAddress }
+			<span class="cell-sub">{ device.IEEEAddress }</span>
+		</td>
+		<td><span class="device-state"><span class={ "status-indicator", device.StatusIndicator } aria-hidden="true"></span>{ device.StatusLabel }</span></td>
+		<td class="col-signal num">{ device.Signal }</td>
+		<td>
+			if device.IEEEAddress == "" {
+				<span class="command-state">Waiting for device details</span>
+			} else {
+				<form class="power" hx-post={ string(appURL(ctx, device.PowerPath())) } hx-target="closest tr" hx-swap="outerHTML" hx-disabled-elt="find button">
+					<input type="hidden" name="csrf_token" value={ device.CSRFToken }/>
+					<span class="segmented" role="group" aria-label={ "Power of " + device.Label }>
+						<button class="segment" type="submit" name="power" value="off" aria-pressed={ device.Pressed(false) } disabled?={ device.Locked }>Off</button>
+						<button class="segment" type="submit" name="power" value="on" aria-pressed={ device.Pressed(true) } disabled?={ device.Locked }>On</button>
+					</span>
+					if device.Running {
+						<span class="command-state" role="status">Running…</span>
+					} else if device.Error != "" {
+						<span class="command-state failed" role="alert">{ device.Error }</span>
+					} else if device.Power == nil {
+						<span class="command-state">Not reported yet</span>
+					}
+				</form>
+			}
+		</td>
+	</tr>
+}
+
+// missingRow replaces the row of a device that no longer exists.
+templ missingRow() {
+	<tr>
+		<td colspan="5"><span class="command-state failed" role="alert">This device is no longer known to the bridge.</span></td>
+	</tr>
+}
