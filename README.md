@@ -158,6 +158,13 @@ go run ./e2e/simknx 127.0.0.1:3000
 | `internal/live`, `internal/web` | Event stream, pages and actions |
 | `internal/simbridge`, `internal/simknx` | Simulated bridge and simulated KNX gateway for tests |
 
+## Acknowledgements
+
+The idea for this project comes from [domoticz-tasmota-zigbee](https://github.com/Stefano2021/domoticz-tasmota-zigbee)
+by [Stefano2021](https://github.com/Stefano2021), a Domoticz plugin for Tasmota Zigbee bridges. Its web interface
+showed how useful such pages are, and inspired the range of functions here. This program is a separate implementation
+in Go and does not contain code from the plugin. Thank you, Stefano2021!
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE). Structure and design come from the
