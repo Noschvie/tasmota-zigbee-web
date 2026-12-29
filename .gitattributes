@@ -1,7 +1,7 @@
-# Auto-Konvertierung für alle Dateien
+# Normalize line endings of all files
 * text=auto
 
-# Explizit als Text mit LF (Unix-Standard in Git)
+# Always text with LF (Unix default in Git)
 *.md text eol=lf
 *.js text eol=lf
 *.json text eol=lf
@@ -14,7 +14,7 @@
 .env* text eol=lf
 Dockerfile text eol=lf
 
-# Binärdateien
+# Binary files
 *.zip binary
 *.png binary
 *.jpg binary
