@@ -54,6 +54,7 @@ type job struct {
 	id     uint64
 	epoch  int
 	match  matcher
+	name   string     // of the command, once it runs
 	result chan error // buffered, receives exactly one value
 }
 
@@ -73,6 +74,19 @@ type queue struct {
 	lastID  uint64
 	current *job
 	answer  chan error // of the current job, buffered
+	// done has the results of all commands; Running and Waiting are not kept.
+	done Stats
+}
+
+func (q *queue) stats() Stats {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	stats := q.done
+	stats.Waiting = len(q.jobs) + len(q.background)
+	if q.current != nil {
+		stats.Running = q.current.name
+	}
+	return stats
 }
 
 func newQueue(topics tasmota.Topics, publish Publisher, readbackAfter time.Duration, logger *slog.Logger) *queue {
@@ -154,7 +168,7 @@ func (q *queue) execute(ctx context.Context, j *job) error {
 		q.mu.Unlock()
 		return ErrInterrupted
 	}
-	j.match = request.match
+	j.match, j.name = request.match, request.command.Name
 	answer := make(chan error, 1)
 	q.current, q.answer = j, answer // before publishing: the answer can be fast
 	q.mu.Unlock()
@@ -167,6 +181,13 @@ func (q *queue) execute(ctx context.Context, j *job) error {
 	q.mu.Lock()
 	if q.current == j {
 		q.current = nil
+	}
+	if err == nil {
+		q.done.Succeeded++
+		q.done.LastAnswer = time.Now()
+	} else if ctx.Err() == nil {
+		q.done.Failed++
+		q.done.LastFailure = Failure{Command: j.name, Error: err.Error(), At: time.Now()}
 	}
 	q.mu.Unlock()
 

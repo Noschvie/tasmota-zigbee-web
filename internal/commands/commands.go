@@ -71,6 +71,37 @@ type Service struct {
 	// was done last.
 	wanted map[string]bool
 	asked  map[string]time.Time
+	// reading is true until a requested reload is complete.
+	reading bool
+	heard   time.Time // last message that was not retained
+}
+
+// Stats describe the work of the service.
+type Stats struct {
+	// LastMessage is when the bridge sent something last, LastAnswer when a
+	// command succeeded last; zero if never.
+	LastMessage, LastAnswer time.Time
+	Running                 string // name of the running command, or ""
+	Waiting                 int
+	Succeeded, Failed       int // since the start
+	LastFailure             Failure
+	// Reading says that options and devices are being read again.
+	Reading bool
+}
+
+// Failure is a command that was sent without success.
+type Failure struct {
+	Command, Error string
+	At             time.Time
+}
+
+// Stats returns the current numbers.
+func (s *Service) Stats() Stats {
+	stats := s.queue.stats()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stats.LastMessage, stats.Reading = s.heard, s.reading
+	return stats
 }
 
 // New returns the service of one bridge; call Run to start it. save stores the
@@ -122,6 +153,11 @@ func (s *Service) HandleMessage(topic string, payload []byte, retained bool) {
 		// The payload is never logged: it can contain the network key.
 		s.logger.Warn("message ignored", "topic", topic, "error", err.Error())
 		return
+	}
+	if !retained {
+		s.mu.Lock()
+		s.heard = time.Now()
+		s.mu.Unlock()
 	}
 	switch message.LWT {
 	case "Online":
@@ -206,7 +242,7 @@ func (s *Service) pairingClosed() {
 
 func (s *Service) requestReload() {
 	s.mu.Lock()
-	s.reload = true
+	s.reload, s.reading = true, true
 	s.mu.Unlock()
 	signal(s.wake)
 }
@@ -240,6 +276,10 @@ func (s *Service) Run(ctx context.Context) {
 		var retry <-chan time.Time
 		if err := s.readDevices(ctx); err != nil && ctx.Err() == nil {
 			retry = time.After(s.timeouts.Retry)
+		} else {
+			s.mu.Lock()
+			s.reading = s.reload // requested again meanwhile
+			s.mu.Unlock()
 		}
 		select {
 		case <-ctx.Done():

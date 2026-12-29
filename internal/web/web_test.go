@@ -6,6 +6,7 @@ package web
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -25,12 +26,50 @@ const lamp = "0x000D6F00AABBCCDD"
 type fakeCommands struct {
 	err   error
 	calls []string
+	stats commands.Stats
 }
 
 func (f *fakeCommands) Power(id string, power tasmota.Power) error {
 	f.calls = append(f.calls, id+" "+string(power))
 	return f.err
 }
+
+func (f *fakeCommands) Dimmer(id string, percent int) error {
+	f.calls = append(f.calls, fmt.Sprint(id, " dimmer ", percent))
+	return f.err
+}
+
+func (f *fakeCommands) ColorTemperature(id string, mired int) error {
+	f.calls = append(f.calls, fmt.Sprint(id, " ct ", mired))
+	return f.err
+}
+
+func (f *fakeCommands) Rename(id, name string) error {
+	f.calls = append(f.calls, id+" name "+name)
+	return f.err
+}
+
+func (f *fakeCommands) RefreshDevice(id string) error {
+	f.calls = append(f.calls, id+" refresh")
+	return f.err
+}
+
+func (f *fakeCommands) Probe(id string) error {
+	f.calls = append(f.calls, id+" probe")
+	return f.err
+}
+
+func (f *fakeCommands) PermitJoin(open bool) error {
+	f.calls = append(f.calls, fmt.Sprint("join ", open))
+	return f.err
+}
+
+func (f *fakeCommands) Refresh() error {
+	f.calls = append(f.calls, "refresh")
+	return f.err
+}
+
+func (f *fakeCommands) Stats() commands.Stats { return f.stats }
 
 func ptr[T any](v T) *T { return &v }
 
@@ -53,7 +92,7 @@ func get(handler http.Handler, path string) *httptest.ResponseRecorder {
 
 func token(t *testing.T, page string) string {
 	t.Helper()
-	m := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`).FindStringSubmatch(page)
+	m := regexp.MustCompile(`data-csrf="([^"]+)"`).FindStringSubmatch(page)
 	if m == nil {
 		t.Fatal("no CSRF token on the page")
 	}
@@ -61,8 +100,14 @@ func token(t *testing.T, page string) string {
 }
 
 func post(handler http.Handler, path string, form url.Values) *httptest.ResponseRecorder {
+	return postFrom(handler, "", path, form)
+}
+
+// postFrom posts like htmx from a page where target is replaced by the answer.
+func postFrom(handler http.Handler, target, path string, form url.Values) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("HX-Target", target)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
 	return w
@@ -73,7 +118,7 @@ func TestDevicesPage(t *testing.T) {
 	w := get(handler, "/zigbee/")
 	body := w.Body.String()
 	for _, want := range []string{
-		"&lt;b&gt;Lamp&lt;/b&gt;", "No sign-in", `data-events="/zigbee/events"`,
+		"&lt;b&gt;Lamp&lt;/b&gt;", "No sign-in", `data-events="/zigbee/events?page=devices"`,
 		`hx-post="/zigbee/devices/` + lamp + `/power"`, `value="on" aria-pressed="true"`, `value="off" aria-pressed="false"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -143,7 +188,7 @@ func TestEvents(t *testing.T) {
 	for range 2 {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		request, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/events", nil)
+		request, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/events?page=devices", nil)
 		response, err := server.Client().Do(request)
 		if err != nil {
 			t.Fatal(err)

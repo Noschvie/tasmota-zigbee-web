@@ -35,6 +35,13 @@ func main() {
 		log.Fatal(err)
 	}
 	bridge.Delay = 600 * time.Millisecond
+	bridge.OnOpen = func() { // someone resets a new lamp
+		time.Sleep(3 * time.Second)
+		dark, dim := 0, 254
+		bridge.Join(simbridge.Device{Short: "0x7D10", IEEE: "0x000D6F00AABBCC04", Model: "New bulb", Manufacturer: "Example",
+			LinkQuality: 120, Power: &dark, Dimmer: &dim,
+			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0006", "0x0008"}, Output: []string{}}}})
+	}
 	fmt.Printf("simulated bridge tasmota_sim on mqtt://%s\n", bridge.Address())
 
 	// SIGUSR1 and SIGUSR2 take the bridge offline and online again.

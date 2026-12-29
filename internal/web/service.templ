@@ -1,0 +1,81 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import "strconv"
+
+templ ServicePage(meta PageMeta, view ServiceView) {
+	@Layout(meta, view.Bridge) {
+		<div class="page-heading">
+			<div>
+				<h1>Service</h1>
+				<p class="subtitle">Connection to the broker and the bridge, and the commands sent since the start.</p>
+			</div>
+		</div>
+		@serviceLive(view)
+	}
+}
+
+templ serviceLive(view ServiceView) {
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+		@bridgeNotices(view.Bridge)
+		<div class="panel-grid service-panels">
+			@tile("MQTT broker", view.Bridge.BrokerIndicator, view.Bridge.BrokerLabel) {
+				<dt>Last message</dt>
+				<dd class="text-value">{ view.LastMessage }</dd>
+			}
+			@tile("Zigbee bridge", view.Bridge.BridgeIndicator, view.Bridge.BridgeLabel) {
+				<dt>Topic</dt>
+				<dd>{ view.Topic }</dd>
+				<dt>Devices</dt>
+				<dd class="text-value">{ strconv.Itoa(view.Devices) }</dd>
+				<dt>Last answer</dt>
+				<dd class="text-value">{ view.LastAnswer }</dd>
+			}
+			@tile("Commands", "", view.CommandsLabel()) {
+				<dt>Running</dt>
+				if view.Running != "" {
+					<dd>{ view.Running }</dd>
+				} else {
+					<dd class="text-value">–</dd>
+				}
+				<dt>Waiting</dt>
+				<dd class="text-value">{ strconv.Itoa(view.Waiting) }</dd>
+				<dt>Succeeded</dt>
+				<dd class="text-value">{ strconv.Itoa(view.Succeeded) }</dd>
+				<dt>Failed</dt>
+				<dd class="text-value">{ strconv.Itoa(view.Failed) }</dd>
+				if view.FailureAt != "" {
+					<dt>Last failure</dt>
+					<dd class="text-value">{ view.FailureAt }<span class="cell-sub">{ view.FailureText }</span></dd>
+				}
+			}
+		</div>
+		<section class="panel pairing" aria-label="Read again">
+			<div>
+				<h2>Read the bridge again</h2>
+				<p class="hint">Reads the options, the device list and the last known values. No Zigbee messages are sent.</p>
+			</div>
+			<div class="heading-actions">
+				if view.Reading {
+					<span class="command-state" role="status">Reading…</span>
+				} else if view.Error != "" {
+					<span class="command-state failed" role="alert">{ view.Error }</span>
+				}
+				<button class="button secondary" type="button" id="refresh" hx-post={ string(appURL(ctx, "/refresh")) } hx-target="#live" hx-swap="outerHTML" disabled?={ view.Locked }>Read again</button>
+			</div>
+		</section>
+	</div>
+}
+
+// tile has a title, the state with its dot, and fields as children.
+templ tile(title, indicator, label string) {
+	<section class="panel" aria-label={ title }>
+		<h2 class="tile-title">{ title }</h2>
+		<div class="card-value"><span class="inline-status"><span class={ "status-indicator", indicator } aria-hidden="true"></span>{ capitalize(label) }</span></div>
+		<dl class="field-list">
+			{ children... }
+		</dl>
+	</section>
+}

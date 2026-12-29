@@ -5,16 +5,22 @@ package web
 
 import (
 	"cmp"
+	"fmt"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
 )
 
 // PageMeta is what the layout needs besides the bridge state.
 type PageMeta struct {
 	Title        string
 	Nav          string // key of the current page
+	Events       string // path of the event stream
 	Version      string
 	AssetVersion string
 }
@@ -69,10 +75,35 @@ func newBridgeView(b state.Bridge) BridgeView {
 	return view
 }
 
-// DevicesView is the device page.
+// liveID is the element id of the live region of a page.
+const liveID = "live"
+
+// Region is what every live region carries.
+type Region struct {
+	Bridge BridgeView
+	// Revision lets the browser drop a region that is older than its own.
+	Revision string
+	// CSRFToken is sent with every action of the page.
+	CSRFToken string
+}
+
+func (h *handler) region(snapshot state.Snapshot) Region {
+	return Region{Bridge: newBridgeView(snapshot.Bridge), Revision: strconv.FormatUint(snapshot.Revision, 10), CSRFToken: h.csrfToken}
+}
+
+// DevicesView is the device list.
 type DevicesView struct {
-	Bridge  BridgeView
+	Region
 	Devices []DeviceView
+}
+
+func (h *handler) devicesView() DevicesView {
+	snapshot := h.State.Snapshot()
+	view := DevicesView{Region: h.region(snapshot)}
+	for _, device := range snapshot.Devices {
+		view.Devices = append(view.Devices, h.deviceView(device, snapshot.Bridge))
+	}
+	return view
 }
 
 // EmptyText is shown while the table has no rows.
@@ -83,34 +114,38 @@ func (v DevicesView) EmptyText() string {
 	return "The bridge has no paired devices."
 }
 
-// DeviceView is one table row.
+// DeviceView is a device in the list and on its own page.
 type DeviceView struct {
 	ID                           string
-	Label, Model                 string
+	Label, Name, Model           string
 	ShortAddress, IEEEAddress    string
 	StatusIndicator, StatusLabel string
 	Signal                       string
 	Power                        *bool
-	Locked, Running              bool
-	Error                        string
-	Revision                     string
-	SortKey                      string
-	CSRFToken                    string
+	// Switchable is false for devices without the on/off cluster.
+	Switchable      bool
+	Locked, Running bool
+	Kind            state.CommandKind // of the last command
+	Error           string
+	Revision        string
+	SortKey         string
 }
 
 func (h *handler) deviceView(d state.Device, b state.Bridge) DeviceView {
 	view := DeviceView{
 		ID:           d.ID,
 		Label:        cmp.Or(d.Name, d.ShortAddress),
+		Name:         d.Name,
 		Model:        strings.TrimSpace(d.Manufacturer + " " + d.Model),
 		ShortAddress: d.ShortAddress, IEEEAddress: d.IEEEAddress,
 		StatusIndicator: "muted", StatusLabel: "Unknown",
-		Signal:    "–",
-		Power:     d.Power,
-		Running:   d.Command.Phase == state.Running,
-		Error:     d.Command.Error,
-		Revision:  strconv.FormatUint(d.Revision, 10),
-		CSRFToken: h.csrfToken,
+		Signal:     "–",
+		Power:      d.Power,
+		Switchable: d.Power != nil || clusterSupport(d, clusterOnOff) != unsupported,
+		Running:    d.Command.Phase == state.Running,
+		Kind:       d.Command.Kind,
+		Error:      d.Command.Error,
+		Revision:   strconv.FormatUint(d.Revision, 10),
 	}
 	view.SortKey = strings.ToLower(view.Label) + " " + d.ID
 	view.Locked = view.Running || !b.Controllable()
@@ -126,15 +161,205 @@ func (h *handler) deviceView(d state.Device, b state.Bridge) DeviceView {
 	return view
 }
 
+// setProblem shows why a command was not accepted. A running command stays
+// visible: it is the reason.
+func (d *DeviceView) setProblem(kind state.CommandKind, problem string) {
+	if problem != "" && !d.Running {
+		d.Kind, d.Error = kind, problem
+	}
+}
+
 func rowID(id string) string { return "device-" + id }
 
 // RowID is the element id of the row.
 func (d DeviceView) RowID() string { return rowID(d.ID) }
 
-// PowerPath is the path of the power action.
-func (d DeviceView) PowerPath() string { return "/devices/" + d.ID + "/power" }
+// Path is the path of the page of the device, or of one of its actions.
+func (d DeviceView) Path(action ...string) string {
+	return "/devices/" + strings.Join(append([]string{d.ID}, action...), "/")
+}
 
 // Pressed is the aria-pressed value of the Off or On button.
 func (d DeviceView) Pressed(on bool) string {
 	return strconv.FormatBool(d.Power != nil && *d.Power == on)
+}
+
+// PowerProblem is the error in the list, which only has the power switch.
+func (d DeviceView) PowerProblem() string {
+	if d.Kind == state.Power {
+		return d.Error
+	}
+	return ""
+}
+
+// DetailView is the page of one device.
+type DetailView struct {
+	Region
+	ID         string
+	Known      bool
+	Device     DeviceView
+	Brightness *SliderView // nil if the device has none, as far as known
+	ColorTemp  *SliderView
+	Endpoints  []EndpointView
+	// ClustersKnown is false until all endpoints have been described.
+	ClustersKnown bool
+}
+
+// Title is the name of the device.
+func (v DetailView) Title() string { return cmp.Or(v.Device.Label, v.ID) }
+
+// SliderView is a value that can be set. It shows the last reported one.
+type SliderView struct {
+	Kind            state.CommandKind
+	Label           string
+	Min, Max, Value int
+	Known           bool // false: not reported yet
+	Low, High       string
+}
+
+// Text is the value in words; app.js uses the same words while the slider
+// moves (sliderText).
+func (s SliderView) Text() string {
+	switch {
+	case !s.Known:
+		return "Not reported yet"
+	case s.Kind == state.CT:
+		return fmt.Sprintf("%d K (%d mired)", kelvin(s.Value), s.Value)
+	}
+	return fmt.Sprintf("%d %%", s.Value)
+}
+
+// kelvin converts mired, rounded to 10 K.
+func kelvin(mired int) int { return int(math.Round(1e5/float64(max(mired, 1)))) * 10 }
+
+// The slider covers the usual range of white lamps (6500 K to 2000 K), and
+// more if a device reports it.
+const minUsualCT, maxUsualCT = 153, 500
+
+func sliders(d state.Device) (brightness, colorTemp *SliderView) {
+	if d.Dimmer != nil || clusterSupport(d, clusterLevel) == supported {
+		brightness = &SliderView{Kind: state.Dimmer, Label: "Brightness", Max: 100, Low: "0 %", High: "100 %"}
+		if d.Dimmer != nil {
+			brightness.Known, brightness.Value = true, tasmota.DimmerPercent(*d.Dimmer)
+		}
+	}
+	if d.CT != nil || clusterSupport(d, clusterColor) == supported {
+		colorTemp = &SliderView{Kind: state.CT, Label: "Color temperature", Min: minUsualCT, Max: maxUsualCT, Value: 250, Low: "Cool", High: "Warm"}
+		if d.CT != nil {
+			colorTemp.Known, colorTemp.Value = true, *d.CT
+			colorTemp.Min = max(tasmota.MinCT, min(colorTemp.Min, *d.CT))
+			colorTemp.Max = min(tasmota.MaxCT, max(colorTemp.Max, *d.CT))
+		}
+	}
+	return brightness, colorTemp
+}
+
+// EndpointView is one endpoint with its clusters.
+type EndpointView struct {
+	Number, Hex   string
+	Note          string
+	Known         bool
+	Input, Output []ClusterView
+}
+
+// ClusterView is a cluster with its name, "" if unknown.
+type ClusterView struct{ ID, Name string }
+
+func (h *handler) detailView(id string) DetailView {
+	snapshot := h.State.Snapshot()
+	view := DetailView{Region: h.region(snapshot), ID: id}
+	i := slices.IndexFunc(snapshot.Devices, func(d state.Device) bool { return d.ID == id })
+	if i < 0 {
+		return view
+	}
+	d := snapshot.Devices[i]
+	view.Known, view.Device = true, h.deviceView(d, snapshot.Bridge)
+	view.Brightness, view.ColorTemp = sliders(d)
+	view.ClustersKnown = clustersKnown(d)
+	for _, endpoint := range d.Endpoints {
+		e := EndpointView{Number: strconv.Itoa(endpoint.ID), Hex: fmt.Sprintf("0x%02X", endpoint.ID)}
+		if endpoint.ID == tasmota.EndpointGreenPower {
+			e.Note = "Green Power"
+		}
+		if endpoint.Clusters != nil {
+			e.Known, e.Input, e.Output = true, clusterViews(endpoint.Clusters.Input), clusterViews(endpoint.Clusters.Output)
+		}
+		view.Endpoints = append(view.Endpoints, e)
+	}
+	return view
+}
+
+// PairingView is the pairing page.
+type PairingView struct {
+	Region
+	Open            bool
+	SecondsLeft     int
+	Locked, Running bool
+	Error           string
+	Found           []DeviceView
+}
+
+func (h *handler) pairingView(problem string) PairingView {
+	snapshot := h.State.Snapshot()
+	pairing := snapshot.Bridge.Pairing
+	view := PairingView{Region: h.region(snapshot), Open: pairing.Open, Running: pairing.Command.Phase == state.Running,
+		Error: pairing.Command.Error}
+	view.Locked = view.Running || !snapshot.Bridge.Controllable()
+	if problem != "" && !view.Running {
+		view.Error = problem
+	}
+	if pairing.Open {
+		view.SecondsLeft = max(0, int(math.Ceil(time.Until(pairing.Until).Seconds())))
+	}
+	for _, id := range pairing.Found { // in the order in which they were found
+		for _, device := range snapshot.Devices {
+			if device.ID == id {
+				view.Found = append(view.Found, h.deviceView(device, snapshot.Bridge))
+			}
+		}
+	}
+	return view
+}
+
+// ServiceView is the service page.
+type ServiceView struct {
+	Region
+	Topic                   string
+	Devices                 int
+	LastMessage, LastAnswer string
+	Running                 string
+	// Succeeded also makes the region differ after every command. Otherwise
+	// the stream would not replace the answer "Reading…" to a fast reload.
+	Waiting, Succeeded, Failed int
+	FailureAt, FailureText     string
+	Reading, Locked            bool
+	Error                      string
+}
+
+func (h *handler) serviceView(problem string) ServiceView {
+	snapshot, stats := h.State.Snapshot(), h.Commands.Stats()
+	format := func(t time.Time) string {
+		if t.IsZero() {
+			return "never"
+		}
+		return t.In(h.Location).Format("2006-01-02 15:04:05")
+	}
+	online := snapshot.Bridge.BrokerConnected && snapshot.Bridge.Presence == state.Online
+	view := ServiceView{Region: h.region(snapshot), Topic: snapshot.Bridge.Name, Devices: len(snapshot.Devices),
+		LastMessage: format(stats.LastMessage), LastAnswer: format(stats.LastAnswer),
+		Running: stats.Running, Waiting: stats.Waiting, Succeeded: stats.Succeeded, Failed: stats.Failed,
+		Reading: online && stats.Reading, Error: problem}
+	view.Locked = !online || view.Reading
+	if failure := stats.LastFailure; !failure.At.IsZero() {
+		view.FailureAt, view.FailureText = format(failure.At), failure.Command+": "+failure.Error
+	}
+	return view
+}
+
+// CommandsLabel is the state of the queue in words.
+func (v ServiceView) CommandsLabel() string {
+	if v.Running == "" && v.Waiting == 0 {
+		return "Idle"
+	}
+	return "Working"
 }

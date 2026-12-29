@@ -9,11 +9,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -38,6 +36,8 @@ var staticFiles embed.FS
 const (
 	// heartbeat keeps proxies from closing an idle event stream.
 	heartbeat = 15 * time.Second
+	// serviceInterval is how often the service page looks for new numbers.
+	serviceInterval = time.Second
 	// writeTimeout ends the stream of a browser that no longer reads.
 	writeTimeout = 10 * time.Second
 	// retryDelay is the reconnect delay the browser is told.
@@ -47,6 +47,14 @@ const (
 // Commands are the actions of the pages.
 type Commands interface {
 	Power(id string, power tasmota.Power) error
+	Dimmer(id string, percent int) error
+	ColorTemperature(id string, mired int) error
+	Rename(id, name string) error
+	RefreshDevice(id string) error
+	Probe(id string) error
+	PermitJoin(open bool) error
+	Refresh() error
+	Stats() commands.Stats
 }
 
 // Dependencies of the handler.
@@ -57,6 +65,8 @@ type Dependencies struct {
 	// BasePath is the normalised BASE_PATH ("/zigbee", or "" at the root).
 	BasePath string
 	Version  string
+	// Location is the time zone of the pages; nil means UTC.
+	Location *time.Location
 	Logger   *slog.Logger
 }
 
@@ -71,6 +81,9 @@ type handler struct {
 
 // NewHandler returns the HTTP handler with all routes and security headers.
 func NewHandler(deps Dependencies) http.Handler {
+	if deps.Location == nil {
+		deps.Location = time.UTC
+	}
 	h := &handler{Dependencies: deps, assetVersion: assetVersion(deps.Version, time.Now()), csrfToken: rand.Text()}
 	static, err := fs.Sub(staticFiles, "static")
 	if err != nil {
@@ -79,131 +92,32 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServerFS(static))))
 	mux.HandleFunc("GET /healthz", h.healthz)
-	mux.HandleFunc("GET /{$}", h.devices)
 	mux.HandleFunc("GET /events", h.events)
-	mux.HandleFunc("POST /devices/{device}/power", h.power)
+	mux.HandleFunc("GET /{$}", h.devices)
+	mux.HandleFunc("GET /devices/{device}", h.device)
+	mux.HandleFunc("GET /pairing", h.pairing)
+	mux.HandleFunc("GET /service", h.service)
+	mux.HandleFunc("POST /devices/{device}/power", h.deviceAction(state.Power, func(id string, form url.Values) error {
+		power, ok := tasmota.ParsePower(form.Get("power"))
+		if !ok {
+			return commands.ErrInvalid
+		}
+		return h.Commands.Power(id, power)
+	}))
+	mux.HandleFunc("POST /devices/{device}/dimmer", h.deviceAction(state.Dimmer, number(h.Commands.Dimmer)))
+	mux.HandleFunc("POST /devices/{device}/color-temperature", h.deviceAction(state.CT, number(h.Commands.ColorTemperature)))
+	mux.HandleFunc("POST /devices/{device}/name", h.deviceAction(state.Name, func(id string, form url.Values) error {
+		return h.Commands.Rename(id, strings.TrimSpace(form.Get("name")))
+	}))
+	mux.HandleFunc("POST /devices/{device}/refresh", h.deviceAction(state.Refresh, func(id string, _ url.Values) error {
+		return h.Commands.RefreshDevice(id)
+	}))
+	mux.HandleFunc("POST /devices/{device}/probe", h.deviceAction(state.Probe, func(id string, _ url.Values) error {
+		return h.Commands.Probe(id)
+	}))
+	mux.HandleFunc("POST /pairing", h.permitJoin)
+	mux.HandleFunc("POST /refresh", h.refresh)
 	return securityHeaders(withBasePath(h.BasePath, mount(h.BasePath, mux, http.HandlerFunc(h.healthz))))
-}
-
-func (h *handler) devicesView() DevicesView {
-	snapshot := h.State.Snapshot()
-	view := DevicesView{Bridge: newBridgeView(snapshot.Bridge)}
-	for _, device := range snapshot.Devices {
-		view.Devices = append(view.Devices, h.deviceView(device, snapshot.Bridge))
-	}
-	return view
-}
-
-func (h *handler) devices(w http.ResponseWriter, r *http.Request) {
-	meta := PageMeta{Title: "Devices", Nav: "devices", Version: h.Version, AssetVersion: h.assetVersion}
-	h.render(w, r, http.StatusOK, DevicesPage(meta, h.devicesView()))
-}
-
-// power switches a device. Every answer is a table row for htmx: the device
-// with its running command (202), or with the reason why nothing was sent.
-func (h *handler) power(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("device")
-	if !tasmota.ValidIEEE(id) {
-		h.row(w, r, http.StatusBadRequest, id, "")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if err := r.ParseForm(); err != nil {
-		h.row(w, r, http.StatusBadRequest, id, "Invalid request.")
-		return
-	}
-	if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf_token")), []byte(h.csrfToken)) != 1 {
-		h.row(w, r, http.StatusForbidden, id, "The page was out of date. Try again.")
-		return
-	}
-	power, ok := tasmota.ParsePower(r.PostForm.Get("power"))
-	if !ok {
-		h.row(w, r, http.StatusBadRequest, id, "Invalid value.")
-		return
-	}
-	switch err := h.Commands.Power(id, power); {
-	case err == nil:
-		h.row(w, r, http.StatusAccepted, id, "")
-	case errors.Is(err, commands.ErrUnknownDevice):
-		h.row(w, r, http.StatusNotFound, id, "")
-	case errors.Is(err, commands.ErrBusy), errors.Is(err, commands.ErrIncomplete):
-		h.row(w, r, http.StatusConflict, id, "")
-	case errors.Is(err, commands.ErrUnavailable):
-		h.row(w, r, http.StatusServiceUnavailable, id, "The bridge is not available.")
-	default: // queue full: the state of the device has the reason
-		h.row(w, r, http.StatusServiceUnavailable, id, "")
-	}
-}
-
-// row answers with the current row of a device; problem replaces its message.
-func (h *handler) row(w http.ResponseWriter, r *http.Request, status int, id, problem string) {
-	device, bridge, ok := h.State.Device(id)
-	if !ok {
-		if status != http.StatusBadRequest {
-			status = http.StatusNotFound
-		}
-		h.render(w, r, status, missingRow())
-		return
-	}
-	view := h.deviceView(device, bridge)
-	if problem != "" {
-		view.Error = problem
-	}
-	h.render(w, r, status, deviceRow(view))
-}
-
-// events is the event stream. It starts with a snapshot, so a page is up to
-// date after every reconnect; afterwards it sends the current state of what
-// has changed.
-func (h *handler) events(w http.ResponseWriter, r *http.Request) {
-	// Subscribe before the snapshot, so that no change is lost in between.
-	sub, err := h.Live.Subscribe()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-		return
-	}
-	defer sub.Unsubscribe()
-
-	header := w.Header()
-	header.Set("Content-Type", "text/event-stream")
-	header.Set("Cache-Control", "no-store")
-	header.Set("X-Accel-Buffering", "no") // nginx: do not buffer the stream
-	stream := &eventStream{w: w, rc: http.NewResponseController(w), ctx: r.Context()}
-
-	stream.text(fmt.Sprintf("retry: %d\n\n", retryDelay.Milliseconds()))
-	h.sendAll(stream)
-	ticker := time.NewTicker(heartbeat)
-	defer ticker.Stop()
-	for stream.flush() == nil {
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ticker.C:
-			stream.text(": ping\n\n")
-		case _, open := <-sub.Wake:
-			if !open {
-				return
-			}
-			change := sub.Take()
-			if change.Bridge {
-				h.sendAll(stream) // all rows are locked or unlocked with the bridge
-				continue
-			}
-			for _, id := range change.Devices {
-				if device, bridge, ok := h.State.Device(id); ok {
-					stream.component("device", deviceRow(h.deviceView(device, bridge)))
-				} else {
-					stream.event("device-removed", rowID(id))
-				}
-			}
-		}
-	}
-}
-
-func (h *handler) sendAll(stream *eventStream) {
-	view := h.devicesView()
-	stream.component("bridge", statusSegments(view.Bridge))
-	stream.component("snapshot", devicesLive(view))
 }
 
 // eventStream collects server-sent events and writes them with flush. The
@@ -228,12 +142,17 @@ func (s *eventStream) event(name, data string) {
 }
 
 func (s *eventStream) component(name string, component templ.Component) {
+	if html := s.render(component); s.err == nil {
+		s.event(name, html)
+	}
+}
+
+func (s *eventStream) render(component templ.Component) string {
 	var html strings.Builder
 	if err := component.Render(s.ctx, &html); err != nil {
 		s.err = errors.Join(s.err, err)
-		return
 	}
-	s.event(name, html.String())
+	return html.String()
 }
 
 func (s *eventStream) flush() error {

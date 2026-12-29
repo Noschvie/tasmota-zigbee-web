@@ -140,6 +140,9 @@ func (d Device) Complete() bool { return d.IEEEAddress != "" }
 type Snapshot struct {
 	Bridge  Bridge
 	Devices []Device // sorted by name
+	// Revision grows with every change, also across restarts, so a browser
+	// can drop a late answer that is older than what it shows.
+	Revision uint64
 }
 
 // Change says what is different after an update.
@@ -157,7 +160,7 @@ type Store struct {
 	bridge   Bridge
 	devices  map[string]*Device // by ID
 	clusters ClusterTable
-	revision uint64
+	revision uint64 // see Snapshot
 }
 
 // New returns a state without devices. clusters are the known ones from the
@@ -167,14 +170,16 @@ func New(bridgeName string, clusters ClusterTable, notify func(Change)) *Store {
 	if notify == nil {
 		notify = func(Change) {}
 	}
-	return &Store{notify: notify, bridge: Bridge{Name: bridgeName}, devices: map[string]*Device{}, clusters: clusters.clone()}
+	return &Store{notify: notify, bridge: Bridge{Name: bridgeName}, devices: map[string]*Device{}, clusters: clusters.clone(),
+		// Larger than all revisions of the last run, which open pages still show.
+		revision: uint64(time.Now().UnixMilli())}
 }
 
 // Snapshot returns a copy of the state.
 func (s *Store) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	snapshot := Snapshot{Bridge: s.copyBridge()}
+	snapshot := Snapshot{Bridge: s.copyBridge(), Revision: s.revision}
 	for _, device := range s.devices {
 		snapshot.Devices = append(snapshot.Devices, *device)
 	}
@@ -219,6 +224,7 @@ func (s *Store) UpdateBridge(change func(*Bridge)) {
 	change(&s.bridge)
 	changed := !equal(before, s.bridge)
 	if changed {
+		s.revision++
 		for _, device := range s.devices {
 			s.touch(device)
 		}
@@ -262,6 +268,7 @@ func (s *Store) SetDeviceList(list []tasmota.DeviceRef) {
 	for id, device := range s.devices {
 		if !listed[device.ShortAddress] {
 			delete(s.devices, id)
+			s.revision++
 			changed = append(changed, id)
 		}
 	}
@@ -384,6 +391,7 @@ func (s *Store) Rename(ref tasmota.DeviceRef) {
 func (s *Store) UpdatePairing(change func(*Pairing)) {
 	s.mu.Lock()
 	change(&s.bridge.Pairing)
+	s.revision++
 	s.mu.Unlock()
 	s.notify(Change{Pairing: true})
 }

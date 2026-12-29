@@ -98,7 +98,7 @@ func run() error {
 		Addr: cfg.HTTPAddr,
 		Handler: web.NewHandler(web.Dependencies{
 			State: store, Commands: service, Live: hub,
-			BasePath: cfg.BasePath, Version: version, Logger: logger.With("component", "web"),
+			BasePath: cfg.BasePath, Version: version, Location: cfg.Location, Logger: logger.With("component", "web"),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
