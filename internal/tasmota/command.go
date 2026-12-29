@@ -126,6 +126,10 @@ func PermitJoin(open bool) Command {
 // Power. It has no functions to control.
 const EndpointGreenPower = 242
 
+// DeviceName asks for the name the bridge has in its own configuration, which
+// is not the topic. The key of the answer is the command name.
+func DeviceName() Command { return Command{Name: "DeviceName"} }
+
 // ListDevices asks for the short addresses and names of all devices.
 func ListDevices() Command { return Command{Name: "ZbStatus1"} }
 

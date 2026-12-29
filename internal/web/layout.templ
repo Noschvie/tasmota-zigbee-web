@@ -147,9 +147,9 @@ templ navDrawer(meta PageMeta) {
 
 // statusSegments is the live part of the status bar (event "bridge").
 templ statusSegments(bridge BridgeView) {
-	<div id="status-segments" class="status-bar-segments">
+	<div id="status-segments" class="status-bar-segments" data-name={ bridge.Name }>
 		<span class="status-segment"><span class={ "status-indicator", bridge.BrokerIndicator } aria-hidden="true"></span><strong>Broker</strong><span class="status-detail">{ bridge.BrokerLabel }</span></span>
-		<span class="status-segment"><span class={ "status-indicator", bridge.BridgeIndicator } aria-hidden="true"></span><strong>Bridge</strong><span class="status-detail">{ bridge.BridgeLabel }</span></span>
+		<span class="status-segment"><span class={ "status-indicator", bridge.BridgeIndicator } aria-hidden="true"></span><strong>Bridge</strong><span class="status-name" title={ bridge.Name }>{ bridge.Name }</span><span class="status-detail">{ bridge.BridgeLabel }</span></span>
 	</div>
 }
 

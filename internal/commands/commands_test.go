@@ -127,6 +127,15 @@ func TestSwitching(t *testing.T) {
 	}
 }
 
+func TestDeviceName(t *testing.T) {
+	f := startWith(t, nil, func(bridge *simbridge.Bridge, _ *Timeouts) { bridge.SetOption("DeviceName", "Hallway") })
+	if name := f.store.Bridge().DeviceName; name != "Hallway" {
+		t.Errorf("device name = %q", name)
+	}
+	f.bridge.Publish("stat", "RESULT", `{"DeviceName":"Attic"}`, false) // changed in Tasmota
+	f.eventually(t, "new name", func() bool { return f.store.Bridge().DeviceName == "Attic" })
+}
+
 func TestChangeAtTheDevice(t *testing.T) {
 	f := start(t)
 	f.bridge.Switch("0xE1A7", 1)

@@ -26,6 +26,8 @@ templ serviceLive(view ServiceView) {
 				<dd class="text-value">{ view.LastMessage }</dd>
 			}
 			@tile("Zigbee bridge", view.Bridge.BridgeIndicator, view.Bridge.BridgeLabel) {
+				<dt>Device name</dt>
+				<dd class="text-value">{ view.DeviceName }</dd>
 				<dt>Topic</dt>
 				<dd>{ view.Topic }</dd>
 				<dt>Devices</dt>

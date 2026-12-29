@@ -102,7 +102,7 @@ document.addEventListener("click", (event) => {
 //                   connection and then whenever it has changed
 //   device          one row of the device list (id "device-…"), new or changed
 //   device-removed  the id of a row
-//   bridge          the segments of the status bar
+//   bridge          the segments of the status bar, with the name of the bridge
 // Regions and rows carry a revision: an older one never replaces a newer one.
 // Controls have ids, so the focus finds them again after an update.
 // The browser reconnects by itself after a connection loss, but gives up when
@@ -293,6 +293,8 @@ document.addEventListener("click", (event) => {
 			const segments = document.getElementById("status-segments");
 			const element = parse(event.data);
 			if (segments && element) segments.replaceWith(element);
+			const name = element?.dataset.name;
+			if (name) for (const place of document.querySelectorAll("[data-bridge-name]")) place.textContent = name;
 		});
 	};
 
