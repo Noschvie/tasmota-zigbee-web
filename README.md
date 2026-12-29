@@ -4,7 +4,7 @@ Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee B
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
 **Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes,
-groups with scenes, KNX group addresses and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
+groups with scenes, a map of the network, KNX group addresses and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
 can also remove devices.
 
 | Page | Content |
@@ -13,6 +13,7 @@ can also remove devices.
 | Device | Readings, power, brightness, color temperature, name, addresses, KNX group addresses, attributes, endpoints and clusters, probe, removal |
 | Groups | All groups with their devices, scenes and a power switch; new groups |
 | Group | Power, brightness and color temperature of all its devices, adding and removing devices, scenes |
+| Map | Which devices hear each other, how well, and the best connection of each to the bridge |
 | Pairing | Opens the network for 60 seconds and lists the devices that join |
 | Service | Device name and topic of the bridge, state of broker, bridge and KNX gateway, running and failed commands |
 
@@ -97,6 +98,18 @@ from devices" on the page of the groups asks all devices again. It also finds gr
 programs; these have no names at first. Devices only answer while they have power, and only lamps, plugs and other devices
 that can be switched or dimmed can be added. Of a device with several outputs, one endpoint is used: the first with the
 cluster Groups (`0x0004`).
+
+### Map
+
+"Read network" asks the bridge and then every router it finds for its neighbors (`ZbMap`). This never starts by itself.
+End devices are not asked, because they have no neighbors to report and may sleep; they appear in the list of their
+parent. A router that does not answer within 7 seconds is marked. Commands from the pages go first, but wait for the
+device that is being asked.
+
+The signal is a number up to 255. The limits for good (100) and fair (50) are a choice of this program, since
+manufacturers measure differently. The map draws the best connection to the bridge according to these signals, and of an
+end device the one to its parent. It does not know the routes that messages really take. Routers can list devices that
+have left some time ago. The map is not stored and must be read again after a restart.
 
 ### KNX
 

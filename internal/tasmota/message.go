@@ -49,6 +49,8 @@ type Message struct {
 	GroupAnswers []GroupAnswer
 	// Response is the answer of a device to a command or to a written attribute.
 	Response *Response
+	// Neighbors is a part of the answer to ZbMap.
+	Neighbors *NeighborPart
 	// PermitJoin says whether new devices can join now (ZbState).
 	PermitJoin *bool
 }
@@ -200,6 +202,8 @@ func (t Topics) Parse(topic string, payload []byte) (Message, error) {
 			message.Received, message.GroupAnswers = parseDevices(raw, true)
 		case "ZbResponse":
 			message.Response = parseResponse(raw)
+		case "ZbMap":
+			message.Neighbors = parseNeighbors(raw)
 		case "ZbState":
 			parseState(raw, &message)
 		default:

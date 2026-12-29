@@ -85,6 +85,8 @@ type Bridge struct {
 	commands []string
 	window   time.Duration
 	closing  *time.Timer // while the network is open
+	// neighbors are the neighbor tables by short address.
+	neighbors map[string][]Neighbor
 }
 
 // Start listens on address ("127.0.0.1:0" for any port). username and
@@ -381,6 +383,9 @@ func (b *Bridge) command(name, payload string) {
 			}
 			b.result(map[string]any{name: map[string]any{cmp.Or(device.Name, device.Short): fields}})
 		}
+	case name == "ZbMap":
+		b.result(map[string]string{name: "Done"})
+		b.sendNeighbors(payload)
 	case name == "ZbProbe":
 		b.mu.Lock()
 		device := b.find(payload)
