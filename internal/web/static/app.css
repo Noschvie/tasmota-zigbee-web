@@ -654,6 +654,9 @@ a.status-segment:focus-visible { outline: var(--focus-ring); outline-offset: var
 	.fit-viewport > header.top { flex: 0 0 auto; }
 	.fit-viewport > .main-content { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; }
 	.fit-viewport .page-body { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; overflow-y: auto; }
+	/* The scrolling area ends above the status bar, so its scrollbar is visible to the end. */
+	.fit-viewport:has(> .status-bar) > .main-content { padding-bottom: var(--sb-h); }
+	.app-shell.fit-viewport:has(> .status-bar) .page-body { padding-bottom: 24px; }
 	.fit-viewport .page-body > * { flex: 0 0 auto; }
 	.fit-viewport .panel-region > * { flex: 0 0 auto; }
 	.fit-viewport .panel-region.list > .table-panel { display: flex; min-height: 240px; flex: 1 1 0; flex-direction: column; margin-bottom: 0; }
@@ -761,7 +764,7 @@ a.device-name { color: var(--accent-fg); }
 	   update then keeps the scrolling element. Its height is fixed, so long
 	   names and models are cut off. */
 	.main-content:has(.device-heading) { --device-heading-h: 67px; position: relative; padding-top: var(--device-heading-h); }
-	.page-body:has(.device-heading) { padding-top: 14px; scroll-padding-top: 8px; scroll-padding-bottom: calc(var(--sb-h) + 8px); }
+	.page-body:has(.device-heading) { padding-top: 14px; scroll-padding-block: 8px; }
 	.device-heading {
 		position: absolute;
 		inset: 0 0 auto;
