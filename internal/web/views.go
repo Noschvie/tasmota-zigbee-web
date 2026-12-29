@@ -237,13 +237,14 @@ func kelvin(mired int) int { return int(math.Round(1e5/float64(max(mired, 1)))) 
 const minUsualCT, maxUsualCT = 153, 500
 
 func sliders(d state.Device) (brightness, colorTemp *SliderView) {
-	if d.Dimmer != nil || clusterSupport(d, clusterLevel) == supported {
+	level, ct := lightSupport(d)
+	if d.Dimmer != nil || controllable(d, clusterLevel, level) {
 		brightness = &SliderView{Kind: state.Dimmer, Label: "Brightness", Max: 100, Low: "0 %", High: "100 %"}
 		if d.Dimmer != nil {
 			brightness.Known, brightness.Value = true, tasmota.DimmerPercent(*d.Dimmer)
 		}
 	}
-	if d.CT != nil || clusterSupport(d, clusterColor) == supported {
+	if d.CT != nil || controllable(d, clusterColor, ct) {
 		colorTemp = &SliderView{Kind: state.CT, Label: "Color temperature", Min: minUsualCT, Max: maxUsualCT, Value: 250, Low: "Cool", High: "Warm"}
 		if d.CT != nil {
 			colorTemp.Known, colorTemp.Value = true, *d.CT

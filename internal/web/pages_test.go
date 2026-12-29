@@ -77,6 +77,40 @@ func TestControlsFollowClusters(t *testing.T) {
 	contains(t, get(handler, path).Body.String(), path+"/power", path+"/dimmer", path+"/color-temperature", "Not reported yet")
 }
 
+// Before a probe the type of a lamp decides; known clusters win.
+func TestControlsFollowLightType(t *testing.T) {
+	const id = "0x0000000000000002"
+	path := "/devices/" + id
+	for name, test := range map[string]struct {
+		model         string
+		light         *int
+		dimmer, color bool
+	}{
+		"unknown":       {"Plug", nil, false, false},
+		"on/off":        {"Lamp", ptr(0), false, false},
+		"dimmable":      {"Lamp", ptr(1), true, false},
+		"white":         {"Lamp", ptr(2), true, true},
+		"color":         {"Lamp", ptr(3), true, false},
+		"color + white": {"Lamp", ptr(5), true, true},
+		"by model":      {"Zigbee 3.0 DALI CONV LI", nil, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, store, _, _ := setup(t, "")
+			store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: id, Endpoints: []int{1}})
+			store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: id, Model: test.model, Light: test.light})
+			body := get(handler, path).Body.String()
+			if got := strings.Contains(body, path+"/dimmer"); got != test.dimmer {
+				t.Errorf("dimmer = %v", got)
+			}
+			if got := strings.Contains(body, path+"/color-temperature"); got != test.color {
+				t.Errorf("color temperature = %v", got)
+			}
+			store.SetClusters(tasmota.ClusterReport{ShortAddress: "0x0002", Endpoint: 1, Input: []string{"0x0006"}})
+			lacks(t, get(handler, path).Body.String(), path+"/dimmer", path+"/color-temperature")
+		})
+	}
+}
+
 func TestActions(t *testing.T) {
 	handler, store, fake, _ := setup(t, "")
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Dimmer: ptr(100), CT: ptr(250)})
