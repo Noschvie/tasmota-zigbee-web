@@ -55,8 +55,10 @@ controls are locked, and they always show the last reported value. Without a rep
 the device did not answer. Commands are sent one at a time and never later, after a reconnect.
 
 The bridge reports the clusters of a device only while pairing and on a probe. They are kept in `clusters.json` in
-`DATA_DIR`. The page of a device offers the controls that match its clusters and reported values. A probe never runs by
-itself: with `SetOption110 0`, the default, it also sets up bindings and reporting.
+`DATA_DIR`. The page of a device offers the controls that match its clusters and reported values. While the clusters are
+unknown, the light type stored in the bridge (`Config` in the answer to `ZbInfo`) or a known model decides whether a lamp
+can be dimmed. If a lamp is not recognized, a probe or `ZbLight <device>,1` in the Tasmota console helps. A probe never
+runs by itself: with `SetOption110 0`, the default, it also sets up bindings and reporting.
 
 ## Development
 

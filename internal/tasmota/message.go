@@ -78,12 +78,16 @@ type DeviceReport struct {
 	CT           *int // color temperature in mired
 	LinkQuality  *int
 	Reachable    *bool
+	// Light is the light type the bridge has stored: 0 on/off, 1 dimmable,
+	// 2 white with color temperature, 3 to 5 color.
+	Light *int
 }
 
 var (
 	shortAddress = regexp.MustCompile(`^0x[0-9A-F]{4}$`)
 	ieeeAddress  = regexp.MustCompile(`^0x[0-9A-F]{16}$`)
 	clusterID    = regexp.MustCompile(`^0x[0-9A-F]{4}$`)
+	lightConfig  = regexp.MustCompile(`^L[0-9A-F]{2}\.([0-5])$`)
 )
 
 // ValidIEEE reports whether s is an IEEE address as used for device ids.
@@ -276,6 +280,10 @@ func parseDevices(raw json.RawMessage) []DeviceReport {
 			CT:           parseNumber(fields["CT"], 65534),
 			LinkQuality:  parseNumber(fields["LinkQuality"], 254),
 		}
+		var config []string
+		if json.Unmarshal(fields["Config"], &config) == nil {
+			report.Light = parseLight(config)
+		}
 		var endpoints []json.RawMessage
 		if json.Unmarshal(fields["Endpoints"], &endpoints) == nil {
 			report.Endpoints = parseEndpoints(endpoints)
@@ -293,6 +301,20 @@ func parseDevices(raw json.RawMessage) []DeviceReport {
 		reports = append(reports, report)
 	}
 	return reports
+}
+
+// parseLight finds the light type in the "Config" of ZbInfo, e.g. 2 in
+// ["O01","L01.2"] (endpoint 1). Of several lights the highest type counts.
+func parseLight(config []string) *int {
+	var light *int
+	for _, entry := range config {
+		if match := lightConfig.FindStringSubmatch(entry); match != nil {
+			if value := int(match[1][0] - '0'); light == nil || value > *light {
+				light = &value
+			}
+		}
+	}
+	return light
 }
 
 // parsePower accepts 0 and 1 as well as false and true: Tasmota uses both.

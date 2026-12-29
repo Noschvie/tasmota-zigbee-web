@@ -81,6 +81,34 @@ func clusterSupport(d state.Device, cluster string) support {
 	return supportUnknown
 }
 
+// Light types of Tasmota (ZbLight).
+const (
+	lightDimmable = 1
+	lightCT       = 2
+	lightRGBCW    = 5
+)
+
+// dimmableModels are lamps that are recognized by their model ID, for bridges
+// that have not stored a light type for them.
+var dimmableModels = []string{
+	"Zigbee 3.0 DALI CONV LI", // Osram Sylvania
+}
+
+// lightSupport says which controls a device gets because of its type. It only
+// counts as long as the clusters are unknown.
+func lightSupport(d state.Device) (level, colorTemp bool) {
+	if d.Light != nil {
+		return *d.Light >= lightDimmable, *d.Light == lightCT || *d.Light == lightRGBCW
+	}
+	return slices.Contains(dimmableModels, d.Model), false
+}
+
+// controllable combines what the clusters and the type of a device say.
+func controllable(d state.Device, cluster string, byType bool) bool {
+	s := clusterSupport(d, cluster)
+	return s == supported || s == supportUnknown && byType
+}
+
 // clustersKnown reports whether all endpoints have been described. Green
 // Power does not count: it has no functions, and not every device describes it.
 func clustersKnown(d state.Device) bool {
