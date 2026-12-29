@@ -1,0 +1,50 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Command simbridge runs an MQTT broker with a simulated Zigbee bridge for
+// development without hardware: simbridge [address] (default 127.0.0.1:1883).
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/simbridge"
+)
+
+func main() {
+	address := "127.0.0.1:1883"
+	if len(os.Args) > 1 {
+		address = os.Args[1]
+	}
+	off := 0
+	bridge, err := simbridge.Start(address, "tasmota_sim", "", "",
+		simbridge.Device{Short: "0xE1A7", IEEE: "0x000D6F00AABBCCDD", Name: "Desk lamp", Model: "Zigbee 3.0 DALI CONV LI",
+			Manufacturer: "Osram Sylvania", Power: &off, LinkQuality: 80},
+		simbridge.Device{Short: "0x4C21", IEEE: "0x000D6F00AABBCC02", Model: "Plug", Manufacturer: "Example", LinkQuality: 41},
+		simbridge.Device{Short: "0x90B3", IEEE: "0x000D6F00AABBCC03", Name: "Unplugged lamp", Model: "Bulb",
+			Manufacturer: "Example", LinkQuality: 12, Silent: true})
+	if err != nil {
+		log.Fatal(err)
+	}
+	bridge.Delay = 600 * time.Millisecond
+	fmt.Printf("simulated bridge tasmota_sim on mqtt://%s\n", bridge.Address())
+
+	// SIGUSR1 and SIGUSR2 take the bridge offline and online again.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2)
+	for s := range signals {
+		switch s {
+		case syscall.SIGUSR1:
+			bridge.SetOnline(false)
+		case syscall.SIGUSR2:
+			bridge.SetOnline(true)
+		default:
+			return
+		}
+	}
+}

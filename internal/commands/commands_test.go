@@ -1,0 +1,229 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package commands
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/url"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/config"
+	"github.com/noschvie/tasmota-zigbee-web/internal/mqtt"
+	"github.com/noschvie/tasmota-zigbee-web/internal/simbridge"
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
+)
+
+const (
+	lamp  = "0x000D6F00AABBCCDD"
+	quiet = "0x000D6F0000000002"
+)
+
+type fixture struct {
+	*Service
+	store  *state.Store
+	bridge *simbridge.Bridge
+}
+
+// start connects a service to a simulated bridge over a real MQTT connection.
+func start(t *testing.T) fixture {
+	t.Helper()
+	off := 0
+	bridge, err := simbridge.Start("127.0.0.1:0", "bridge", "", "",
+		simbridge.Device{Short: "0xE1A7", IEEE: lamp, Name: "Lamp", Model: "DALI", Power: &off, LinkQuality: 80},
+		simbridge.Device{Short: "0x0002", IEEE: quiet, Name: "Quiet", Silent: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	topics, err := tasmota.NewTopics("bridge", tasmota.DefaultFullTopic, tasmota.DefaultPrefixes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.DiscardHandler)
+	store := state.New("bridge", nil)
+	var service *Service
+	client := mqtt.New(config.MQTTConfig{Broker: &url.URL{Scheme: "mqtt", Host: bridge.Address()}, ClientID: "test"}, logger,
+		func(s mqtt.State) { service.ConnectionChanged(s.Phase == mqtt.Connected, s.Error+s.SubscribeError) })
+	service = New(topics, store, client.Publish, Timeouts{Query: 2 * time.Second, Send: 300 * time.Millisecond, Retry: 50 * time.Millisecond}, logger)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{}, 2)
+	go func() { service.Run(ctx); done <- struct{}{} }()
+	go func() { _ = client.Run(ctx, topics.Subscriptions(), service.HandleMessage); done <- struct{}{} }()
+	t.Cleanup(func() { cancel(); <-done; <-done })
+
+	f := fixture{service, store, bridge}
+	f.eventually(t, "devices with details", func() bool {
+		d, b, _ := store.Device(lamp)
+		q, _, _ := store.Device(quiet)
+		return b.Controllable() && d.Complete() && q.Complete()
+	})
+	return f
+}
+
+func (f fixture) eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout: %s; state %+v; commands %v", what, f.store.Snapshot(), f.bridge.Commands())
+		}
+	}
+}
+
+func (f fixture) device(id string) state.Device {
+	device, _, _ := f.store.Device(id)
+	return device
+}
+
+func (f fixture) sent(prefix string) int {
+	n := 0
+	for _, command := range f.bridge.Commands() {
+		if strings.HasPrefix(command, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestSwitching(t *testing.T) {
+	f := start(t)
+	for _, step := range []struct {
+		power tasmota.Power
+		want  bool
+	}{{tasmota.PowerOn, true}, {tasmota.PowerOff, false}, {tasmota.PowerToggle, true}} {
+		if err := f.Power(lamp, step.power); err != nil {
+			t.Fatal(err)
+		}
+		f.eventually(t, string(step.power), func() bool {
+			d := f.device(lamp)
+			return d.Command.Phase == state.Idle && *d.Power == step.want
+		})
+	}
+	if !slices.Contains(f.bridge.Commands(), `ZbSend {"Device":"0xE1A7","Send":{"Power":"on"}}`) {
+		t.Errorf("commands = %v", f.bridge.Commands())
+	}
+}
+
+func TestChangeAtTheDevice(t *testing.T) {
+	f := start(t)
+	f.bridge.Switch("0xE1A7", 1)
+	f.eventually(t, "reported change", func() bool { return *f.device(lamp).Power })
+}
+
+// "Done" alone is no success: the device has to report the value.
+func TestNoAnswerFromDevice(t *testing.T) {
+	f := start(t)
+	if err := f.Power(quiet, tasmota.PowerOn); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Power(quiet, tasmota.PowerOn); !errors.Is(err, ErrBusy) {
+		t.Errorf("second command = %v", err)
+	}
+	f.eventually(t, "failure", func() bool { return f.device(quiet).Command.Phase == state.Failed })
+	if d := f.device(quiet); d.Power != nil || !strings.HasPrefix(d.Command.Error, "No answer") {
+		t.Errorf("device = %+v", d)
+	}
+}
+
+// Offline ends running commands, refuses new ones, and nothing is sent later.
+func TestOffline(t *testing.T) {
+	f := start(t)
+	if err := f.Power(quiet, tasmota.PowerOn); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Power(lamp, tasmota.PowerOn); err != nil { // waits behind the first
+		t.Fatal(err)
+	}
+	f.eventually(t, "first command", func() bool { return f.sent("ZbSend") == 1 })
+	f.bridge.SetOnline(false)
+	f.eventually(t, "both failed", func() bool {
+		return f.device(quiet).Command.Phase == state.Failed && f.device(lamp).Command.Phase == state.Failed
+	})
+	if err := f.Power(lamp, tasmota.PowerOn); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("command while offline = %v", err)
+	}
+	lists := f.sent("ZbStatus1")
+	f.bridge.SetOnline(true)
+	f.eventually(t, "ready again", func() bool { return f.store.Bridge().Controllable() && f.sent("ZbStatus1") > lists })
+	if n := f.sent("ZbSend"); n != 1 {
+		t.Errorf("%d switching commands sent, want 1", n)
+	}
+}
+
+func TestBridgeWithoutAnswerAndWithOptions(t *testing.T) {
+	f := start(t)
+	f.timeouts.Query = 50 * time.Millisecond // read by the job goroutine only after the wake below
+	f.bridge.SetMute(true)
+	f.bridge.SetOption("SetOption83", "ON")
+	f.bridge.SetOnline(true)
+	f.eventually(t, "problem", func() bool { return strings.Contains(f.store.Bridge().Problem, "does not answer") })
+	f.bridge.SetMute(false)
+	f.eventually(t, "recovery", func() bool { return f.store.Bridge().Controllable() })
+	if got := f.store.Bridge().Options; !slices.Equal(got, []string{"SetOption83"}) {
+		t.Errorf("options = %v", got)
+	}
+}
+
+func TestInvalidTargets(t *testing.T) {
+	f := start(t)
+	if err := f.Power("0x0000000000000001", tasmota.PowerOn); !errors.Is(err, ErrUnknownDevice) {
+		t.Errorf("unknown device = %v", err)
+	}
+	f.HandleMessage("tele/bridge/SENSOR", []byte(`{"ZbReceived":{"0x0009":{"Device":"0x0009","Power":1}}}`), false)
+	if err := f.Power("0x0009", tasmota.PowerOn); !errors.Is(err, ErrIncomplete) {
+		t.Errorf("incomplete device = %v", err)
+	}
+	f.eventually(t, "question about the new device", func() bool { return f.sent("ZbInfo 0x0009") == 1 })
+}
+
+func TestRetainedStateIsIgnored(t *testing.T) {
+	f := start(t)
+	f.HandleMessage("tele/bridge/SENSOR", []byte(`{"ZbReceived":{"0xE1A7":{"Device":"0xE1A7","Power":1}}}`), true)
+	if *f.device(lamp).Power {
+		t.Error("retained message changed the state")
+	}
+}
+
+// Commands never overlap, because answers do not say what they belong to.
+func TestOneCommandAtATime(t *testing.T) {
+	topics, _ := tasmota.NewTopics("bridge", tasmota.DefaultFullTopic, tasmota.DefaultPrefixes)
+	var running, overlaps atomic.Int32
+	var q *queue
+	q = newQueue(topics, func(context.Context, string, string) error {
+		if running.Add(1) > 1 {
+			overlaps.Add(1)
+		}
+		go func() {
+			time.Sleep(5 * time.Millisecond)
+			running.Add(-1)
+			q.handle(tasmota.Message{})
+		}()
+		return nil
+	}, slog.New(slog.DiscardHandler))
+	go q.run(t.Context())
+	var results []<-chan error
+	for range 5 {
+		result, err := q.add(&job{timeout: time.Second, prepare: func() (tasmota.Command, matcher, error) {
+			return tasmota.ListDevices(), func(tasmota.Message) (bool, error) { return true, nil }, nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		results = append(results, result)
+	}
+	for _, result := range results {
+		if err := <-result; err != nil {
+			t.Error(err)
+		}
+	}
+	if overlaps.Load() != 0 {
+		t.Error("commands overlap")
+	}
+}

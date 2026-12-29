@@ -1,0 +1,190 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import (
+	"bufio"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
+	"github.com/noschvie/tasmota-zigbee-web/internal/live"
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
+)
+
+const lamp = "0x000D6F00AABBCCDD"
+
+type fakeCommands struct {
+	err   error
+	calls []string
+}
+
+func (f *fakeCommands) Power(id string, power tasmota.Power) error {
+	f.calls = append(f.calls, id+" "+string(power))
+	return f.err
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func setup(t *testing.T, basePath string) (http.Handler, *state.Store, *fakeCommands, *live.Hub) {
+	t.Helper()
+	hub := live.NewHub()
+	store := state.New("bridge", hub.Publish)
+	store.UpdateBridge(func(b *state.Bridge) { b.BrokerConnected, b.Presence, b.Ready = true, state.Online, true })
+	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: lamp, Name: `<b>Lamp</b>`, Power: ptr(true)})
+	fake := &fakeCommands{}
+	return NewHandler(Dependencies{State: store, Commands: fake, Live: hub, BasePath: basePath, Version: "test",
+		Logger: slog.New(slog.DiscardHandler)}), store, fake, hub
+}
+
+func get(handler http.Handler, path string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	return w
+}
+
+func token(t *testing.T, page string) string {
+	t.Helper()
+	m := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("no CSRF token on the page")
+	}
+	return m[1]
+}
+
+func post(handler http.Handler, path string, form url.Values) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	return w
+}
+
+func TestDevicesPage(t *testing.T) {
+	handler, _, _, _ := setup(t, "/zigbee")
+	w := get(handler, "/zigbee/")
+	body := w.Body.String()
+	for _, want := range []string{
+		"&lt;b&gt;Lamp&lt;/b&gt;", "No sign-in", `data-events="/zigbee/events"`,
+		`hx-post="/zigbee/devices/` + lamp + `/power"`, `value="on" aria-pressed="true"`, `value="off" aria-pressed="false"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
+		t.Errorf("CSP = %s", csp)
+	}
+	if code := get(handler, "/").Code; code != http.StatusNotFound {
+		t.Errorf("outside the base path: %d", code)
+	}
+	if code := get(handler, "/healthz").Code; code != http.StatusOK {
+		t.Errorf("healthz: %d", code)
+	}
+}
+
+func TestOfflineLocksButtons(t *testing.T) {
+	handler, store, _, _ := setup(t, "")
+	store.UpdateBridge(func(b *state.Bridge) { b.Presence = state.Offline })
+	body := get(handler, "/").Body.String()
+	if !strings.Contains(body, "The Zigbee bridge is offline") || strings.Count(body, `aria-pressed="false" disabled`)+strings.Count(body, `aria-pressed="true" disabled`) != 2 {
+		t.Errorf("offline page: %s", body)
+	}
+}
+
+func TestPower(t *testing.T) {
+	handler, _, fake, _ := setup(t, "")
+	csrf := token(t, get(handler, "/").Body.String())
+	path := "/devices/" + lamp + "/power"
+	for name, test := range map[string]struct {
+		path, csrf, power string
+		err               error
+		status, calls     int
+		text              string
+	}{
+		"accepted":       {path, csrf, "on", nil, 202, 1, `id="device-` + lamp},
+		"no token":       {path, "", "on", nil, 403, 0, "out of date"},
+		"wrong token":    {path, "x", "on", nil, 403, 0, "out of date"},
+		"invalid value":  {path, csrf, "on;Restart 1", nil, 400, 0, "Invalid value"},
+		"invalid device": {"/devices/0xE1A7/power", csrf, "on", nil, 400, 0, "no longer known"},
+		"unknown device": {"/devices/0x0000000000000001/power", csrf, "on", commands.ErrUnknownDevice, 404, 1, "no longer known"},
+		"offline":        {path, csrf, "off", commands.ErrUnavailable, 503, 1, "not available"},
+		"busy":           {path, csrf, "off", commands.ErrBusy, 409, 1, "data-revision"},
+		"queue full":     {path, csrf, "off", commands.ErrQueueFull, 503, 1, "data-revision"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake.calls, fake.err = nil, test.err
+			w := post(handler, test.path, url.Values{"csrf_token": {test.csrf}, "power": {test.power}})
+			if w.Code != test.status || len(fake.calls) != test.calls || !strings.Contains(w.Body.String(), test.text) {
+				t.Errorf("status %d, calls %v, body %s", w.Code, fake.calls, w.Body)
+			}
+		})
+	}
+	if code := get(handler, path).Code; code == http.StatusOK {
+		t.Error("GET switches a device")
+	}
+}
+
+// Two browsers get a snapshot first and then every change.
+func TestEvents(t *testing.T) {
+	handler, store, _, hub := setup(t, "")
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	var streams []*bufio.Scanner
+	for range 2 {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		request, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/events", nil)
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		scanner := bufio.NewScanner(response.Body)
+		scanner.Buffer(nil, 1<<20)
+		streams = append(streams, scanner)
+	}
+	// next returns the name and data of the next event.
+	next := func(s *bufio.Scanner) (name, data string) {
+		for s.Scan() {
+			line := s.Text()
+			switch {
+			case strings.HasPrefix(line, "event: "):
+				name = line[7:]
+			case strings.HasPrefix(line, "data: "):
+				data += line[6:]
+			case line == "" && name != "":
+				return name, data
+			}
+		}
+		return "", ""
+	}
+	expect := func(want, text string) {
+		t.Helper()
+		for i, stream := range streams {
+			if name, data := next(stream); name != want || !strings.Contains(data, text) {
+				t.Fatalf("browser %d: event %s %s, want %s with %s", i, name, data, want, text)
+			}
+		}
+	}
+	expect("bridge", "online")
+	expect("snapshot", lamp)
+	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Power: ptr(false)})
+	expect("device", `value="off" aria-pressed="true"`)
+	store.SetDeviceList([]tasmota.DeviceRef{})
+	expect("device-removed", "device-"+lamp)
+	store.UpdateBridge(func(b *state.Bridge) { b.Presence = state.Offline })
+	expect("bridge", "offline")
+	expect("snapshot", "bridge is offline")
+	hub.Close()
+	expect("", "")
+}

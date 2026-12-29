@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package config
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+func load(changes map[string]string) (Config, error) {
+	env := map[string]string{
+		"AUTH_DISABLED": "true",
+		"MQTT_BROKER":   "mosquitto",
+		"TASMOTA_TOPIC": "tasmota_A1B2C3",
+	}
+	for name, value := range changes {
+		env[name] = value
+	}
+	return Load(func(name string) (string, bool) {
+		value, ok := env[name]
+		return value, ok
+	})
+}
+
+func TestDefaults(t *testing.T) {
+	cfg, err := load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPAddr != ":8090" || cfg.BasePath != "" || cfg.LogLevel != slog.LevelInfo || cfg.Location.String() != "UTC" {
+		t.Errorf("defaults = %+v", cfg)
+	}
+	if got := cfg.MQTT.Broker.String(); got != "mqtt://mosquitto:1883" {
+		t.Errorf("broker = %s", got)
+	}
+	if !strings.HasPrefix(cfg.MQTT.ClientID, "tasmota-zigbee-web-") {
+		t.Errorf("client id = %s", cfg.MQTT.ClientID)
+	}
+	if got := cfg.Topics.Command("ZbSend"); got != "cmnd/tasmota_A1B2C3/ZbSend" {
+		t.Errorf("command topic = %s", got)
+	}
+}
+
+func TestInvalid(t *testing.T) {
+	for name, test := range map[string]struct {
+		changes map[string]string
+		want    string
+	}{
+		"sign-in not decided":   {map[string]string{"AUTH_DISABLED": ""}, "AUTH_DISABLED=true"},
+		"sign-in not a boolean": {map[string]string{"AUTH_DISABLED": "maybe"}, "AUTH_DISABLED must be"},
+		"issuer without code":   {map[string]string{"OIDC_ISSUER_URL": "https://id.example/realms/x"}, "OIDC_ISSUER_URL is set"},
+		"no broker":             {map[string]string{"MQTT_BROKER": ""}, "MQTT_BROKER is required"},
+		"websocket broker":      {map[string]string{"MQTT_BROKER": "ws://mosquitto"}, "MQTT_BROKER must be"},
+		"credentials in URL":    {map[string]string{"MQTT_BROKER": "mqtt://me:hidden@mosquitto"}, "must not contain credentials"},
+		"port":                  {map[string]string{"MQTT_PORT": "70000"}, "MQTT port"},
+		"no topic":              {map[string]string{"TASMOTA_TOPIC": ""}, "TASMOTA_TOPIC is required"},
+		"wildcard topic":        {map[string]string{"TASMOTA_TOPIC": "+"}, "TASMOTA_TOPIC"},
+		"full topic":            {map[string]string{"TASMOTA_FULL_TOPIC": "%topic%/x/"}, "TASMOTA_FULL_TOPIC"},
+		"prefixes":              {map[string]string{"TASMOTA_PREFIXES": "cmnd,stat"}, "TASMOTA_PREFIXES"},
+		"base path":             {map[string]string{"BASE_PATH": "/a/../b"}, "BASE_PATH"},
+		"time zone":             {map[string]string{"TZ": "Europe/Nowhere"}, "TZ"},
+		"log level":             {map[string]string{"LOG_LEVEL": "loud"}, "LOG_LEVEL"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := load(test.changes)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error = %v, want %q", err, test.want)
+			}
+			if strings.Contains(err.Error(), "hidden") {
+				t.Errorf("error repeats the password: %v", err)
+			}
+		})
+	}
+}

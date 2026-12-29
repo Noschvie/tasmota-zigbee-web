@@ -1,0 +1,48 @@
+# tasmota-zigbee-web - settings in .env (see .env.example)
+#
+#   docker compose up -d --build     # build from this checkout
+#   docker compose pull && docker compose up -d     # image from GHCR
+
+services:
+  tasmota-zigbee-web:
+    image: ghcr.io/noschvie/tasmota-zigbee-web:${IMAGE_TAG:-main}
+    build:
+      context: .
+    container_name: tasmota-zigbee-web
+    user: "${USER_ID:-1000}:${GROUP_ID:-1000}"
+    ports:
+      - "${WEB_PORT:-8092}:8090"
+    environment:
+      - AUTH_DISABLED=${AUTH_DISABLED:-false}
+      - BASE_PATH=${BASE_PATH:-}
+      - MQTT_BROKER=${MQTT_BROKER:-}
+      - MQTT_USERNAME=${MQTT_USERNAME:-}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-}
+      - MQTT_CLIENT_ID=${MQTT_CLIENT_ID:-}
+      - TASMOTA_TOPIC=${TASMOTA_TOPIC:-}
+      - TASMOTA_FULL_TOPIC=${TASMOTA_FULL_TOPIC:-}
+      - TASMOTA_PREFIXES=${TASMOTA_PREFIXES:-}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - TZ=${TZ:-Europe/Vienna}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 64M
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# To reach a Mosquitto container by its name, join its network: add
+#   networks: [mqtt]
+# to the service above and uncomment:
+# networks:
+#   mqtt:
+#     external: true
+#     name: <network of the Mosquitto container>
