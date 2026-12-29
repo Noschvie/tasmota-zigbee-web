@@ -186,6 +186,7 @@ type Change struct {
 	Bridge  bool
 	Pairing bool
 	Groups  bool     // any group
+	Map     bool     // the network map
 	Devices []string // ids of changed, new and removed devices
 	Removed []string // ids of devices that a user has removed
 }
@@ -202,6 +203,7 @@ type Store struct {
 	// groupsRead is the command that reads all groups; no other command for
 	// groups can run meanwhile.
 	groupsRead CommandStatus
+	networkMap NetworkMap
 	revision   uint64 // see Snapshot
 }
 

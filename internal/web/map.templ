@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import "strconv"
+
+templ MapPage(meta PageMeta, view MapView) {
+	@Layout(meta, view.Bridge) {
+		<div class="page-heading">
+			<div>
+				<h1>Map</h1>
+				<p class="subtitle">Which devices of the Zigbee network hear each other, and how well.</p>
+			</div>
+		</div>
+		@mapLive(view)
+	}
+}
+
+templ mapLive(view MapView) {
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+		@bridgeNotices(view.Bridge)
+		<section class="panel pairing" aria-label="Read the network">
+			<div>
+				if view.ReadAt != "" {
+					<h2>Read at { view.ReadAt }</h2>
+				} else {
+					<h2>Not read yet</h2>
+				}
+				<p class="hint">Asks the bridge and then every router for its neighbors. A router that does not answer takes 7 seconds. Sleeping devices are not asked.</p>
+				<div class="state-line">
+					if view.Running {
+						<span class="command-state" role="status">{ view.Progress }</span>
+					} else if view.Error != "" {
+						<span class="command-state failed" role="alert">{ view.Error }</span>
+					}
+				</div>
+			</div>
+			<button class="button" type="button" id="read-map" hx-post={ string(appURL(ctx, "/map")) } hx-target="#live" hx-swap="outerHTML" disabled?={ view.Locked }>Read network</button>
+		</section>
+		if view.ReadAt != "" {
+			<section class="panel" aria-label="Map">
+				<div class="map-legend">
+					@legendItem("good", "Good, from 100")
+					@legendItem("fair", "Fair, from 50")
+					@legendItem("weak", "Weak")
+					@legendItem("other", "Other connection")
+				</div>
+				<div class="map-scroll" id="map-scroll">
+					@drawing(view.Drawing)
+				</div>
+				<p class="hint">The number is the signal of the weaker direction, up to 255. Thick lines are the best connection to the bridge according to the signals. Messages between routers can take another way.</p>
+			</section>
+			<section class="panel table-panel" aria-label="Connections">
+				<div class="panel-heading"><h2>Connections</h2></div>
+				<p class="map-note">Signal to: how well the neighbor hears the device. Signal from: how well the device hears the neighbor. A dash means that nobody has reported it.</p>
+				<div class="table-scroll">
+					<table class="device-table map-table">
+						<thead>
+							<tr>
+								<th>DEVICE</th>
+								<th>NEIGHBOR</th>
+								<th>SIGNAL TO</th>
+								<th>SIGNAL FROM</th>
+							</tr>
+						</thead>
+						for _, row := range view.Rows {
+							@mapRow(row)
+						}
+					</table>
+				</div>
+			</section>
+		}
+	</div>
+}
+
+templ legendItem(class, text string) {
+	<span class="legend-item"><svg width="26" height="8" aria-hidden="true"><path class={ "map-link", class, templ.KV("main", class != "other") } d="M1 4H25"></path></svg>{ text }</span>
+}
+
+// drawing has its size in pixels: it is not scaled down on a phone, but
+// scrolls sideways. The table has the same content for screen readers.
+templ drawing(d Drawing) {
+	<svg class="map" width={ strconv.Itoa(d.Width) } height={ strconv.Itoa(d.Height) } viewBox={ d.ViewBox() } role="group" aria-label="Map of the network">
+		for _, link := range d.Links {
+			<path class={ link.Class } d={ link.Line }><title>{ link.Title }</title></path>
+		}
+		for _, node := range d.Nodes {
+			if node.Path != "" {
+				<a href={ appURL(ctx, node.Path) } aria-label={ node.Title() }>
+					@mapNode(node)
+				</a>
+			} else {
+				@mapNode(node)
+			}
+		}
+		for _, link := range d.Links {
+			if link.Text != "" {
+				<text class="map-signal" x={ strconv.Itoa(link.X) } y={ strconv.Itoa(link.Y) } text-anchor="end">{ link.Text }</text>
+			}
+		}
+	</svg>
+}
+
+templ mapNode(node MapNode) {
+	<svg class={ node.Class } x={ strconv.Itoa(node.X) } y={ strconv.Itoa(node.Y) } width={ strconv.Itoa(nodeWidth) } height={ strconv.Itoa(nodeHeight) }>
+		<title>{ node.Title() }</title>
+		<rect x="1" y="1" width={ strconv.Itoa(nodeWidth - 2) } height={ strconv.Itoa(nodeHeight - 2) } rx="7"></rect>
+		<text class="map-label" x="10" y="19">{ node.Short() }</text>
+		<text class="map-kind" x="10" y="34">{ node.Kind }</text>
+	</svg>
+}
+
+templ mapRow(row MapRow) {
+	<tbody>
+		for i, neighbor := range row.Neighbors {
+			<tr>
+				if i == 0 {
+					@mapDevice(row)
+				}
+				<td>{ neighbor.Label }</td>
+				<td class="num"><span class={ "signal", neighbor.Class }>{ neighbor.To }</span></td>
+				<td class="num"><span class={ "signal", neighbor.Class }>{ neighbor.From }</span></td>
+			</tr>
+		}
+		if len(row.Neighbors) == 0 {
+			<tr>
+				@mapDevice(row)
+				<td colspan="3"><span class="command-state">No connection found</span></td>
+			</tr>
+		}
+	</tbody>
+}
+
+templ mapDevice(row MapRow) {
+	<th scope="rowgroup" rowspan={ row.Span() }>
+		if row.Path != "" {
+			<a class="device-name" href={ appURL(ctx, row.Path) }>{ row.Label }</a>
+		} else {
+			<span class="device-name">{ row.Label }</span>
+		}
+		<span class="cell-sub">{ row.Kind }</span>
+		if row.Problem != "" {
+			<span class="command-state failed">{ row.Problem }</span>
+		}
+	</th>
+}

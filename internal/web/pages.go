@@ -25,6 +25,7 @@ const (
 	pageDevice  = "device"
 	pageGroups  = "groups"
 	pageGroup   = "group"
+	pageMap     = "map"
 	pagePairing = "pairing"
 	pageService = "service"
 )
@@ -93,6 +94,10 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			return slices.ContainsFunc(ids, group.Has)
 		}
 		groups = true
+	case pageMap:
+		region = func() templ.Component { return mapLive(h.mapView("")) }
+		changed := h.mapChanged()
+		affected = func([]string) bool { return changed() }
 	case pagePairing:
 		region = func() templ.Component { return pairingLive(h.pairingView("")) }
 		affected = func(ids []string) bool {
@@ -167,7 +172,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 				sendRegion()
 			case page == pageDevices:
 				h.sendRows(stream, change)
-			case page == pagePairing && change.Pairing, groups && change.Groups, affected(change.Devices):
+			case page == pagePairing && change.Pairing, page == pageMap && change.Map, groups && change.Groups, affected(change.Devices):
 				sendRegion()
 			}
 		}

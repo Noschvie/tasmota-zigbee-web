@@ -55,6 +55,7 @@ func (h *Hub) Publish(change state.Change) {
 		sub.pending.Bridge = sub.pending.Bridge || change.Bridge
 		sub.pending.Pairing = sub.pending.Pairing || change.Pairing
 		sub.pending.Groups = sub.pending.Groups || change.Groups
+		sub.pending.Map = sub.pending.Map || change.Map
 		for _, id := range change.Devices {
 			if !slices.Contains(sub.pending.Devices, id) {
 				sub.pending.Devices = append(sub.pending.Devices, id)
