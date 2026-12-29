@@ -111,7 +111,8 @@ func (b *Bridge) SetOnline(online bool) {
 	_ = b.server.Publish("tele/"+b.Topic+"/LWT", []byte(text), true, 0)
 }
 
-// SetOption sets the answer to an option query, e.g. "SetOption83", "ON".
+// SetOption sets the answer to the query of a setting, e.g. "SetOption83", "ON"
+// or "DeviceName", "Zigbee bridge".
 func (b *Bridge) SetOption(name, value string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -261,6 +262,8 @@ func (b *Bridge) command(name, payload string) {
 		if option == "" {
 			option = "OFF"
 		}
+		b.result(map[string]string{name: option})
+	case name == "DeviceName":
 		b.result(map[string]string{name: option})
 	case name == "ZbStatus1":
 		b.mu.Lock()

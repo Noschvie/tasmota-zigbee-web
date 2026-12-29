@@ -149,6 +149,18 @@ func TestPairingPage(t *testing.T) {
 	contains(t, get(handler, "/pairing").Body.String(), "bridge is offline", `value="close" disabled`)
 }
 
+// The device name of the bridge replaces the topic, live on all pages.
+func TestBridgeName(t *testing.T) {
+	handler, store, _, _ := setup(t, "")
+	contains(t, get(handler, "/").Body.String(), "<span data-bridge-name>bridge</span>")
+	contains(t, get(handler, "/service").Body.String(), `<dd class="text-value">–</dd>`, "<dd>bridge</dd>")
+	store.UpdateBridge(func(b *state.Bridge) { b.DeviceName = "Hallway <1>" })
+	contains(t, get(handler, "/").Body.String(), "<span data-bridge-name>Hallway &lt;1&gt;</span>", `data-name="Hallway &lt;1&gt;"`)
+	contains(t, get(handler, "/service").Body.String(), `<dd class="text-value">Hallway &lt;1&gt;</dd>`, "<dd>bridge</dd>")
+	store.UpdateBridge(func(b *state.Bridge) { b.Presence = state.PresenceUnknown })
+	contains(t, get(handler, "/").Body.String(), "no online status for the topic bridge.")
+}
+
 func TestServicePage(t *testing.T) {
 	handler, _, fake, _ := setup(t, "")
 	contains(t, get(handler, "/service").Body.String(), "never", "Idle")

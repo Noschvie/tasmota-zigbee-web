@@ -8,10 +8,10 @@ until then, run it **only in a trusted network**.
 
 | Page | Content |
 |---|---|
-| Devices | All devices with their state and a power switch |
+| Devices | Name of the bridge (its `DeviceName`, otherwise the topic), all devices with their state and a power switch |
 | Device | Power, brightness, color temperature, name, addresses, endpoints and clusters, probe |
 | Pairing | Opens the network for 60 seconds and lists the devices that join |
-| Service | State of broker and bridge, running and failed commands |
+| Service | Device name and topic of the bridge, state of broker and bridge, running and failed commands |
 
 All pages follow the bridge live.
 

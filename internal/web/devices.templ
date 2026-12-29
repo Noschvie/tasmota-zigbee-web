@@ -8,7 +8,7 @@ templ DevicesPage(meta PageMeta, view DevicesView) {
 		<div class="page-heading">
 			<div>
 				<h1>Devices</h1>
-				<p class="subtitle">Zigbee devices of the bridge { view.Bridge.Name }.</p>
+				<p class="subtitle">Zigbee devices of the bridge <span data-bridge-name>{ view.Bridge.Name }</span>.</p>
 			</div>
 		</div>
 		@devicesLive(view)

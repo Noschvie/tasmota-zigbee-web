@@ -178,6 +178,10 @@ func (s *Service) HandleMessage(topic string, payload []byte, retained bool) {
 		return // an old message says nothing about the current state
 	}
 
+	// Also without a query: the bridge reports a change of its name.
+	if name, ok := message.Results[tasmota.DeviceName().Name]; ok {
+		s.store.UpdateBridge(func(b *state.Bridge) { b.DeviceName = strings.TrimSpace(name) })
+	}
 	if message.DeviceList != nil {
 		s.store.SetDeviceList(message.DeviceList)
 	}
@@ -344,7 +348,7 @@ func (s *Service) readDevices(ctx context.Context) error {
 }
 
 // readBridge checks the options that change the message format and reads the
-// device list; then the bridge is ready.
+// name of the bridge and the device list; then the bridge is ready.
 func (s *Service) readBridge(ctx context.Context) error {
 	var unsupported []string
 	for _, option := range tasmota.FormatOptions() {
@@ -372,6 +376,15 @@ func (s *Service) readBridge(ctx context.Context) error {
 			s.noReadback = tasmota.OptionOn(answer)
 			s.mu.Unlock()
 		}
+		return ok || m.UnknownCommand(), nil
+	})
+	if err != nil {
+		return err
+	}
+
+	name := tasmota.DeviceName()
+	err = s.do(ctx, name, func(m tasmota.Message) (bool, error) {
+		_, ok := m.Results[name.Name] // stored by HandleMessage
 		return ok || m.UnknownCommand(), nil
 	})
 	if err != nil {

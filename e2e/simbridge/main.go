@@ -34,6 +34,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	bridge.SetOption("DeviceName", "Zigbee Bridge Hallway")
 	bridge.Delay = 600 * time.Millisecond
 	bridge.OnOpen = func() { // someone resets a new lamp
 		time.Sleep(3 * time.Second)

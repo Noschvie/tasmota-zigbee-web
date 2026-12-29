@@ -32,6 +32,7 @@ type NavItem struct {
 
 // BridgeView is the state of broker and bridge in words.
 type BridgeView struct {
+	// Name is the device name of the bridge, or its topic without one.
 	Name                         string
 	BrokerIndicator, BrokerLabel string
 	BridgeIndicator, BridgeLabel string
@@ -41,7 +42,7 @@ type BridgeView struct {
 }
 
 func newBridgeView(b state.Bridge) BridgeView {
-	view := BridgeView{Name: b.Name, BrokerLabel: "connected", BridgeIndicator: "muted", BridgeLabel: "unknown"}
+	view := BridgeView{Name: cmp.Or(b.DeviceName, b.Name), BrokerLabel: "connected", BridgeIndicator: "muted", BridgeLabel: "unknown"}
 	switch {
 	case !b.BrokerConnected && b.BrokerError == "":
 		view.BrokerIndicator, view.BrokerLabel = "muted", "connecting"
@@ -324,7 +325,7 @@ func (h *handler) pairingView(problem string) PairingView {
 // ServiceView is the service page.
 type ServiceView struct {
 	Region
-	Topic                   string
+	Topic, DeviceName       string
 	Devices                 int
 	LastMessage, LastAnswer string
 	Running                 string
@@ -345,7 +346,7 @@ func (h *handler) serviceView(problem string) ServiceView {
 		return t.In(h.Location).Format("2006-01-02 15:04:05")
 	}
 	online := snapshot.Bridge.BrokerConnected && snapshot.Bridge.Presence == state.Online
-	view := ServiceView{Region: h.region(snapshot), Topic: snapshot.Bridge.Name, Devices: len(snapshot.Devices),
+	view := ServiceView{Region: h.region(snapshot), Topic: snapshot.Bridge.Name, DeviceName: cmp.Or(snapshot.Bridge.DeviceName, "–"), Devices: len(snapshot.Devices),
 		LastMessage: format(stats.LastMessage), LastAnswer: format(stats.LastAnswer),
 		Running: stats.Running, Waiting: stats.Waiting, Succeeded: stats.Succeeded, Failed: stats.Failed,
 		Reading: online && stats.Reading, Error: problem}
