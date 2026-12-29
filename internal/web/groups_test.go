@@ -172,3 +172,15 @@ func TestGroupEvents(t *testing.T) {
 	store.DeleteGroup(100)
 	until("Unknown group")
 }
+
+// A lamp whose type has no color temperature does not bring it to its group.
+func TestLampTypeInGroups(t *testing.T) {
+	converter := state.Device{Dimmer: ptr(30), CT: ptr(300)}
+	if level, ct := groupSliders([]state.Device{converter}); level == nil || ct == nil {
+		t.Errorf("without a type: %v, %v", level, ct)
+	}
+	converter.Light = ptr(state.LightDimmable)
+	if level, ct := groupSliders([]state.Device{converter}); level == nil || ct != nil {
+		t.Errorf("dimmable: %v, %v", level, ct)
+	}
+}

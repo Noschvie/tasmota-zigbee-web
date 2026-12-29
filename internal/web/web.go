@@ -53,6 +53,7 @@ type Commands interface {
 	Rename(id, name string) error
 	RefreshDevice(id string) error
 	Probe(id string) error
+	SetLight(id string, light int) error
 	ReadAttribute(id string, target tasmota.Target) error
 	WriteAttribute(id string, write tasmota.Write) error
 	Remove(id string) error
@@ -141,6 +142,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /devices/{device}/probe", h.deviceAction(state.Probe, func(id string, _ url.Values) error {
 		return h.Commands.Probe(id)
 	}))
+	mux.HandleFunc("POST /devices/{device}/light-type", h.deviceAction(state.Light, number(h.Commands.SetLight)))
 	mux.HandleFunc("GET /devices/{device}/attributes/read", h.attributeForm(false))
 	mux.HandleFunc("GET /devices/{device}/attributes/write", h.attributeForm(true))
 	mux.HandleFunc("POST /devices/{device}/attributes/read", h.deviceAction(state.ReadAttribute, h.readAttribute))

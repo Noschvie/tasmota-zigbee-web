@@ -59,6 +59,11 @@ func (f *fakeCommands) Probe(id string) error {
 	return f.err
 }
 
+func (f *fakeCommands) SetLight(id string, light int) error {
+	f.calls = append(f.calls, fmt.Sprint(id, " light ", light))
+	return f.err
+}
+
 func (f *fakeCommands) ReadAttribute(id string, target tasmota.Target) error {
 	f.calls = append(f.calls, fmt.Sprint(id, " read ", target))
 	return f.err

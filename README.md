@@ -62,15 +62,15 @@ the device did not answer. Commands are sent one at a time and never later, afte
 The bridge reports the clusters of a device only while pairing and on a probe. They are kept in `clusters.json` in
 `DATA_DIR`. The page of a device offers the controls that match its clusters and reported values. While the clusters are
 unknown, the light type stored in the bridge (`Config` in the answer to `ZbInfo`) or a known model decides whether a lamp
-can be dimmed. If a lamp is not recognized, a probe or `ZbLight <device>,1` in the Tasmota console helps. A probe never
-runs by itself: with `SetOption110 0`, the default, it also sets up bindings and reporting.
+can be dimmed. If a lamp is not recognized, a probe helps. A probe never runs by itself: with
+`SetOption110 0`, the default, it also sets up bindings and reporting.
 
 After a start, values that the bridge does not know are read from lamps and switches. "Refresh" on the page of a device
 always asks the device itself.
 
 Some devices report more than the connected lamp can do, e.g. a DALI converter with a lamp without color temperature.
-The light type in the bridge hides such controls: enter `ZbLight <device>,1` (dimmable only) in the Tasmota console, then
-press "Refresh" on the page of the device.
+"Lamp type" on the page of the device sets what the lamp can do and hides the other controls, also in groups. The bridge
+stores the type (`ZbLight`) and also uses it for its Hue and Alexa emulation.
 
 ### Attributes
 

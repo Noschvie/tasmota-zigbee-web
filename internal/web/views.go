@@ -218,6 +218,8 @@ type DetailView struct {
 	ClustersKnown bool
 	Readings      []ReadingView
 	Values        []ValueView
+	// Light is nil if the device is not a lamp.
+	Light *LightView
 	// Groups are the groups the device belongs to.
 	Groups []GroupLink
 	// KNX is nil without a KNX gateway, and for devices without functions.
@@ -226,6 +228,29 @@ type DetailView struct {
 
 // Title is the name of the device.
 func (v DetailView) Title() string { return cmp.Or(v.Device.Label, v.ID) }
+
+// LightView is the lamp type stored in the bridge.
+type LightView struct{ Value, Label string }
+
+// lightTypes are the types of Tasmota in words; the index is the type.
+var lightTypes = [tasmota.MaxLight + 1]string{"On/off only", "Dimmable", "Dimmable, warm to cool white", "Color",
+	"Color and white", "Color, warm to cool white"}
+
+func lightView(d state.Device) *LightView {
+	switch {
+	case !d.IsLight():
+		return nil
+	case d.Light == nil:
+		return &LightView{Label: "Not set"}
+	}
+	return &LightView{Value: strconv.Itoa(*d.Light), Label: lightTypes[*d.Light]}
+}
+
+// MoreControls reports whether a probe can bring more controls. The lamp type
+// has the last word.
+func (v DetailView) MoreControls() bool {
+	return !v.ClustersKnown && (v.Light == nil || v.Light.Value == "") && (v.Brightness == nil || v.ColorTemp == nil)
+}
 
 // SliderView is a value that can be set. It shows the last reported one.
 type SliderView struct {
@@ -302,6 +327,7 @@ func (h *handler) detailView(id string) DetailView {
 	view.Readings, _ = h.readingViews(d)
 	view.Values = h.valueViews(d)
 	view.KNX = h.knxView(d)
+	view.Light = lightView(d)
 	for _, group := range snapshot.Groups {
 		if group.Has(id) {
 			view.Groups = append(view.Groups, groupLink(group))

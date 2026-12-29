@@ -7,6 +7,7 @@
 package simbridge
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -358,6 +359,26 @@ func (b *Bridge) command(name, payload string) {
 		}
 		device.Name = text
 		b.result(map[string]any{short: map[string]string{"Name": text}})
+	case name == "ZbLight":
+		short, light, set := strings.Cut(payload, ",")
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		device := b.find(short)
+		switch {
+		case device == nil:
+			b.result(map[string]string{name: "Unknown device"})
+		case set:
+			device.Config = []string{fmt.Sprintf("L%02X.%s", device.endpoint(), light)}
+			b.result(map[string]string{name: "Done"})
+		default:
+			fields := map[string]any{"Device": device.Short}
+			for _, entry := range device.Config {
+				if _, light, ok := strings.Cut(entry, "."); ok && entry[0] == 'L' {
+					fields["Light"] = json.Number(light)
+				}
+			}
+			b.result(map[string]any{name: map[string]any{cmp.Or(device.Name, device.Short): fields}})
+		}
 	case name == "ZbProbe":
 		b.mu.Lock()
 		device := b.find(payload)

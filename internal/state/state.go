@@ -81,6 +81,7 @@ const (
 	Probe   CommandKind = "probe"
 	Join    CommandKind = "pairing"
 	Remove  CommandKind = "remove"
+	Light   CommandKind = "light-type"
 	// The next two are about any attribute of a device.
 	ReadAttribute  CommandKind = "read-attribute"
 	WriteAttribute CommandKind = "write-attribute"

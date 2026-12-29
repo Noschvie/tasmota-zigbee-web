@@ -47,8 +47,41 @@ var values = []value{
 func (s *Service) readMissing(ctx context.Context, asked map[string]bool) {
 	for _, d := range s.store.Snapshot().Devices {
 		if asked[d.ShortAddress] && d.Complete() && (d.Reachable == nil || *d.Reachable) {
+			_ = s.readLight(ctx, d.ID, true)
 			_ = s.readValues(ctx, d.ID, true) // the page says "Not reported yet"
 		}
+	}
+}
+
+// readLight asks the bridge for the light type of a lamp. ZbInfo has it too, but
+// only in a field that is documented as internal.
+func (s *Service) readLight(ctx context.Context, id string, background bool) error {
+	if d, _, ok := s.store.Device(id); !ok || !d.IsLight() {
+		return nil
+	}
+	result, err := s.queue.add(&job{timeout: s.timeouts.Query, background: background, prepare: func() (request, error) {
+		d, _, ok := s.store.Device(id)
+		if !ok {
+			return request{}, ErrUnknownDevice
+		}
+		short := d.ShortAddress
+		return request{command: tasmota.Light(short), match: func(m tasmota.Message) (bool, error) {
+			for _, report := range m.Lights {
+				if report.ShortAddress == short {
+					return true, nil // stored by HandleMessage
+				}
+			}
+			return false, rejected(m, "ZbLight")
+		}}, nil
+	}})
+	if err != nil {
+		return err
+	}
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
