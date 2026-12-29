@@ -30,7 +30,7 @@ templ devicesLive(view DevicesView) {
 							<th class="col-address">ADDRESS</th>
 							<th>STATUS</th>
 							<th class="col-signal">SIGNAL</th>
-							<th>POWER</th>
+							<th>STATE</th>
 						</tr>
 					</thead>
 					<tbody data-device-rows>
@@ -71,10 +71,15 @@ templ deviceRow(device DeviceView) {
 					if device.Switchable {
 						@powerSwitch(device, "closest tr")
 					}
+					if device.Readings != "" {
+						<span class="readings">{ device.Readings }</span>
+					}
 					if device.Running {
 						<span class="command-state" role="status">Running…</span>
 					} else if device.PowerProblem() != "" {
 						<span class="command-state failed" role="alert">{ device.PowerProblem() }</span>
+					} else if device.Readings != "" {
+						// the values say enough
 					} else if !device.Switchable {
 						<span class="command-state">Not switchable</span>
 					} else if device.Power == nil {

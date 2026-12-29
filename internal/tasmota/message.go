@@ -5,6 +5,7 @@ package tasmota
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -38,9 +39,33 @@ type Message struct {
 	ActiveEndpoints []int
 	// Clusters are the clusters of one endpoint (ZbProbe and pairing).
 	Clusters *ClusterReport
+	// Response is the answer of a device to a command or to a written attribute.
+	Response *Response
 	// PermitJoin says whether new devices can join now (ZbState).
 	PermitJoin *bool
 }
+
+// Response is what a device says about a message it got (ZbResponse).
+type Response struct {
+	ShortAddress string
+	Cluster      int
+	// Command is the command of the cluster, or the general one if General.
+	Command int
+	General bool
+	Status  int // 0 is success
+	Text    string
+}
+
+// commandWriteResponse is the general command that confirms written attributes.
+const commandWriteResponse = 0x04
+
+// Written reports whether the device has confirmed a written attribute.
+func (r Response) Written(cluster int) bool {
+	return r.General && r.Command == commandWriteResponse && r.Cluster == cluster && r.Status == 0
+}
+
+// Refused reports whether the device has refused a message to a cluster.
+func (r Response) Refused(cluster int) bool { return r.Cluster == cluster && r.Status != 0 }
 
 // ClusterReport lists the clusters of one endpoint of a device.
 type ClusterReport struct {
@@ -78,6 +103,12 @@ type DeviceReport struct {
 	CT           *int // color temperature in mired
 	LinkQuality  *int
 	Reachable    *bool
+	// Values are all reported values, sorted by endpoint and name, also those
+	// that have a field here.
+	Values []Value
+	// Live is true if the device has sent the values just now, false if they
+	// are from the memory of the bridge.
+	Live bool
 	// Light is the light type the bridge has stored: 0 on/off, 1 dimmable,
 	// 2 white with color temperature, 3 to 5 color.
 	Light *int
@@ -87,7 +118,9 @@ var (
 	shortAddress = regexp.MustCompile(`^0x[0-9A-F]{4}$`)
 	ieeeAddress  = regexp.MustCompile(`^0x[0-9A-F]{16}$`)
 	clusterID    = regexp.MustCompile(`^0x[0-9A-F]{4}$`)
-	lightConfig  = regexp.MustCompile(`^L[0-9A-F]{2}\.([0-5])$`)
+	// responseCommand is a cluster, a separator and a command.
+	responseCommand = regexp.MustCompile(`^([0-9A-F]{4})([_!])([0-9A-F]{2})$`)
+	lightConfig     = regexp.MustCompile(`^L[0-9A-F]{2}\.([0-5])$`)
 )
 
 // ValidIEEE reports whether s is an IEEE address as used for device ids.
@@ -141,9 +174,11 @@ func (t Topics) Parse(topic string, payload []byte) (Message, error) {
 		case "ZbStatus1":
 			message.DeviceList = parseDeviceList(raw)
 		case "ZbInfo":
-			message.Info = parseDevices(raw)
+			message.Info = parseDevices(raw, false)
 		case "ZbReceived":
-			message.Received = parseDevices(raw)
+			message.Received = parseDevices(raw, true)
+		case "ZbResponse":
+			message.Response = parseResponse(raw)
 		case "ZbState":
 			parseState(raw, &message)
 		default:
@@ -189,6 +224,28 @@ func parseState(raw json.RawMessage, message *Message) {
 	if report.ShortAddress != "" && report.IEEEAddress != "" {
 		message.Announced = &report
 	}
+}
+
+// parseResponse reads {"Device":"0xE1A7","Command":"0300_04","Status":0,…}. The
+// separator is _ for general commands and ! for those of the cluster. An
+// attribute that cannot be written is also answered with "!02".
+func parseResponse(raw json.RawMessage) *Response {
+	var answer struct {
+		Device, Command, StatusMessage string
+		Status                         int
+	}
+	if json.Unmarshal(raw, &answer) != nil {
+		return nil
+	}
+	match := responseCommand.FindStringSubmatch(answer.Command)
+	short := normalize(answer.Device, shortAddress)
+	if match == nil || short == "" {
+		return nil
+	}
+	cluster, _ := strconv.ParseUint(match[1], 16, 16) // the expression only allows valid numbers
+	command, _ := strconv.ParseUint(match[3], 16, 8)
+	return &Response{ShortAddress: short, Cluster: int(cluster), Command: int(command), General: match[2] == "_",
+		Status: answer.Status, Text: answer.StatusMessage}
 }
 
 // parseEndpoint accepts 15 as well as "0x0F": Tasmota uses both.
@@ -256,8 +313,9 @@ func parseDeviceList(raw json.RawMessage) []DeviceRef {
 }
 
 // parseDevices reads {"0xE1A7":{"Device":"0xE1A7",…}}. The address is taken
-// from "Device"; the key can be the device name (SetOption83).
-func parseDevices(raw json.RawMessage) []DeviceReport {
+// from "Device"; the key can be the device name (SetOption83). live is true for
+// ZbReceived and false for ZbInfo.
+func parseDevices(raw json.RawMessage, live bool) []DeviceReport {
 	var entries map[string]map[string]json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil {
 		return nil
@@ -275,24 +333,32 @@ func parseDevices(raw json.RawMessage) []DeviceReport {
 			Name:         text("Name"),
 			Model:        text("ModelId"),
 			Manufacturer: text("Manufacturer"),
-			Power:        parsePower(fields["Power"]),
-			Dimmer:       parseNumber(fields["Dimmer"], maxDimmer),
-			CT:           parseNumber(fields["CT"], 65534),
 			LinkQuality:  parseNumber(fields["LinkQuality"], 254),
-		}
-		var config []string
-		if json.Unmarshal(fields["Config"], &config) == nil {
-			report.Light = parseLight(config)
-		}
-		var endpoints []json.RawMessage
-		if json.Unmarshal(fields["Endpoints"], &endpoints) == nil {
-			report.Endpoints = parseEndpoints(endpoints)
+			Live:         live,
 		}
 		if report.ShortAddress == "" {
 			report.ShortAddress = normalize(key, shortAddress)
 		}
 		if report.ShortAddress == "" {
 			continue
+		}
+		var endpoints []json.RawMessage
+		if json.Unmarshal(fields["Endpoints"], &endpoints) == nil {
+			report.Endpoints = parseEndpoints(endpoints)
+		}
+		values := fields
+		if live {
+			endpoint, _ := parseEndpoint(fields["Endpoint"])
+			report.Values = liveValues(fields, endpoint)
+		} else {
+			report.Values, values = storedInfo(fields, report.Endpoints)
+		}
+		report.Power = parsePower(values["Power"])
+		report.Dimmer = parseNumber(values["Dimmer"], maxDimmer)
+		report.CT = parseNumber(values["CT"], 65534)
+		var config []string
+		if json.Unmarshal(fields["Config"], &config) == nil {
+			report.Light = parseLight(config)
 		}
 		var reachable bool
 		if fields["Reachable"] != nil && json.Unmarshal(fields["Reachable"], &reachable) == nil {
@@ -301,6 +367,59 @@ func parseDevices(raw json.RawMessage) []DeviceReport {
 		reports = append(reports, report)
 	}
 	return reports
+}
+
+// noValues are fields of ZbReceived that are not attributes of the device.
+var noValues = []string{"Device", "Name", "Endpoint", "Group", "LinkQuality", "RGB", "RGBb"}
+
+// zoneBits are values Tasmota only reports while they are set.
+var zoneBits = map[string]uint64{"Tamper": 0x04, "BatteryLow": 0x08}
+
+func liveValues(fields map[string]json.RawMessage, endpoint int) []Value {
+	var values []Value
+	for name, raw := range fields {
+		if text, ok := scalar(raw); ok && !slices.Contains(noValues, name) && valueAllowed(name, text) {
+			values = append(values, Value{Endpoint: endpoint, Name: name, Text: text})
+		}
+	}
+	for _, source := range []string{"ZoneStatus", "ZoneStatusChange"} {
+		text, _ := scalar(fields[source])
+		status, err := strconv.ParseUint(text, 10, 16)
+		for name, bit := range zoneBits {
+			if _, reported := fields[name]; err == nil && !reported && status&bit == 0 {
+				values = append(values, Value{Endpoint: endpoint, Name: name, Text: "0"})
+			}
+		}
+	}
+	return sortValues(values)
+}
+
+// storedInfo returns the values in ZbInfo, and those of the first endpoint by
+// name: commands go to that one.
+func storedInfo(fields map[string]json.RawMessage, endpoints []int) ([]Value, map[string]json.RawMessage) {
+	var values []Value
+	first, from := map[string]json.RawMessage{}, map[string]int{}
+	for key, raw := range fields {
+		name, endpoint, ok := storedValue(key, endpoints)
+		if !ok {
+			continue
+		}
+		if known, exists := from[name]; !exists || slices.Index(endpoints, endpoint) < slices.Index(endpoints, known) {
+			first[name], from[name] = raw, endpoint
+		}
+		if text, ok := scalar(raw); ok && valueAllowed(name, text) {
+			values = append(values, Value{Endpoint: endpoint, Name: name, Text: text})
+		}
+	}
+	return sortValues(values), first
+}
+
+func sortValues(values []Value) []Value {
+	slices.SortFunc(values, func(a, b Value) int {
+		return cmp.Or(cmp.Compare(a.Endpoint, b.Endpoint), cmp.Compare(a.Name, b.Name))
+	})
+	values = slices.CompactFunc(values, func(a, b Value) bool { return a.Endpoint == b.Endpoint && a.Name == b.Name })
+	return values[:min(len(values), maxValues)]
 }
 
 // parseLight finds the light type in the "Config" of ZbInfo, e.g. 2 in

@@ -52,6 +52,9 @@ type Commands interface {
 	Rename(id, name string) error
 	RefreshDevice(id string) error
 	Probe(id string) error
+	ReadAttribute(id string, target tasmota.Target) error
+	WriteAttribute(id string, write tasmota.Write) error
+	Remove(id string) error
 	PermitJoin(open bool) error
 	Refresh() error
 	Stats() commands.Stats
@@ -114,6 +117,13 @@ func NewHandler(deps Dependencies) http.Handler {
 	}))
 	mux.HandleFunc("POST /devices/{device}/probe", h.deviceAction(state.Probe, func(id string, _ url.Values) error {
 		return h.Commands.Probe(id)
+	}))
+	mux.HandleFunc("GET /devices/{device}/attributes/read", h.attributeForm(false))
+	mux.HandleFunc("GET /devices/{device}/attributes/write", h.attributeForm(true))
+	mux.HandleFunc("POST /devices/{device}/attributes/read", h.deviceAction(state.ReadAttribute, h.readAttribute))
+	mux.HandleFunc("POST /devices/{device}/attributes/write", h.deviceAction(state.WriteAttribute, h.writeAttribute))
+	mux.HandleFunc("POST /devices/{device}/remove", h.deviceAction(state.Remove, func(id string, _ url.Values) error {
+		return h.Commands.Remove(id)
 	}))
 	mux.HandleFunc("POST /pairing", h.permitJoin)
 	mux.HandleFunc("POST /refresh", h.refresh)

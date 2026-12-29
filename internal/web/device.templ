@@ -17,6 +17,9 @@ templ DevicePage(meta PageMeta, view DetailView) {
 		// interrupts typing.
 		@renameDialog(view)
 		@probeDialog(view)
+		@attributeDialog(view, state.ReadAttribute, "Read attribute", "Read")
+		@attributeDialog(view, state.WriteAttribute, "Write attribute", "Write")
+		@removeDialog(view)
 	}
 }
 
@@ -44,10 +47,13 @@ templ deviceLive(view DetailView) {
 		</div>
 		@bridgeNotices(view.Bridge)
 		if !view.Known {
-			<div class="notice warning" role="alert"><strong>Unknown device</strong>The bridge has no device with this address. It appears here as soon as the bridge reports it.</div>
+			<div class="notice warning" role="alert"><strong>Unknown device</strong>The bridge has no device with this address, or it has just been removed. It appears here as soon as the bridge reports it.</div>
 		} else {
 			if view.Device.Error != "" && (view.Device.Kind == state.Name || view.Device.Kind == state.Refresh) {
 				<div class="notice" role="alert"><strong>{ actionFailed(view.Device.Kind) }</strong>{ view.Device.Error }</div>
+			}
+			if len(view.Readings) > 0 {
+				@readingsPanel(view.Readings)
 			}
 			<div class="panel-grid">
 				<section class="panel" aria-label="Control">
@@ -85,8 +91,13 @@ templ deviceLive(view DetailView) {
 						<dt>Short address</dt>
 						<dd>{ view.Device.ShortAddress }</dd>
 					</dl>
+					<div class="panel-actions">
+						<button class="button secondary" type="button" id="remove" data-dialog="remove-dialog" disabled?={ view.Device.Locked }>Remove device</button>
+						@controlState(view.Device, state.Remove, true)
+					</div>
 				</section>
 			</div>
+			@attributesPanel(view)
 			@endpointsPanel(view)
 		}
 	</div>
@@ -136,6 +147,77 @@ templ controlState(device DeviceView, kind state.CommandKind, reported bool) {
 	} else if !reported {
 		<span class="command-state">Not reported yet</span>
 	}
+}
+
+templ readingsPanel(readings []ReadingView) {
+	<section class="panel" aria-label="Readings">
+		<h2>Readings</h2>
+		<dl class="readings-list">
+			for _, reading := range readings {
+				<div>
+					<dt>{ reading.Label }</dt>
+					<dd class="card-value">{ reading.Text }</dd>
+					<dd class="cell-sub">{ reading.At }</dd>
+				</div>
+			}
+		</dl>
+	</section>
+}
+
+templ attributesPanel(view DetailView) {
+	<section class="panel table-panel" aria-label="Attributes">
+		<div class="panel-heading">
+			<h2>Attributes</h2>
+			<div class="heading-actions">
+				@controlState(view.Device, state.ReadAttribute, true)
+				@controlState(view.Device, state.WriteAttribute, true)
+				@attributeButton(view.Device, state.ReadAttribute, "read", "Read")
+				@attributeButton(view.Device, state.WriteAttribute, "write", "Write")
+			</div>
+		</div>
+		if len(view.Values) == 0 {
+			<p class="empty-hint">No values reported yet.</p>
+		} else {
+			<div class="table-scroll">
+				<table class="device-table attribute-table">
+					<thead>
+						<tr>
+							<th>ATTRIBUTE</th>
+							<th>VALUE</th>
+							<th class="col-endpoint">ENDPOINT</th>
+							<th>REPORTED</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, value := range view.Values {
+							<tr>
+								<td>{ value.Name }</td>
+								<td class="attribute-value">{ value.Text }</td>
+								<td class="col-endpoint num">{ value.Endpoint }</td>
+								<td>{ value.At }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
+}
+
+// attributeButton opens a dialog and loads its fields. Those of the last time
+// are hidden until then (app.css).
+templ attributeButton(device DeviceView, kind state.CommandKind, action, label string) {
+	<button
+		class="button secondary"
+		type="button"
+		id={ string(kind) }
+		data-dialog={ string(kind) + "-dialog" }
+		hx-get={ string(appURL(ctx, device.Path("attributes", action))) }
+		hx-target={ "#" + string(kind) + "-fields" }
+		hx-swap="innerHTML"
+		hx-indicator={ "#" + string(kind) + "-fields" }
+		disabled?={ device.Locked }
+	>{ label }</button>
 }
 
 templ endpointsPanel(view DetailView) {
@@ -228,6 +310,97 @@ templ probeDialog(view DetailView) {
 			<div class="dialog-buttons">
 				<button class="button secondary" type="button" data-close>Cancel</button>
 				<button class="button" type="submit">Probe</button>
+			</div>
+		</form>
+	</dialog>
+}
+
+templ attributeDialog(view DetailView, kind state.CommandKind, title, button string) {
+	<dialog id={ string(kind) + "-dialog" } class="dialog" aria-labelledby={ string(kind) + "-title" }>
+		<form hx-post={ string(appURL(ctx, "/devices/"+view.ID+"/attributes/"+attributeAction(kind))) } hx-target="#live" hx-swap="outerHTML">
+			<h2 id={ string(kind) + "-title" }>{ title }</h2>
+			<div id={ string(kind) + "-fields" } class="fields"></div>
+			<div id={ string(kind) + "-error" } class="dialog-error" role="alert"></div>
+			<div class="dialog-buttons">
+				<button class="button secondary" type="button" data-close>Cancel</button>
+				<button class="button" type="submit">{ button }</button>
+			</div>
+		</form>
+	</dialog>
+}
+
+func attributeAction(kind state.CommandKind) string {
+	if kind == state.WriteAttribute {
+		return "write"
+	}
+	return "read"
+}
+
+// attributeFields are the fields of the dialogs. The last choice shows the
+// fields for an attribute that is not in the list (app.css).
+templ attributeFields(choice AttributeChoice) {
+	<label class="field">
+		<span>Attribute</span>
+		<select name="attribute">
+			for _, group := range choice.Groups {
+				<optgroup label={ group.Label }>
+					for _, option := range group.Options {
+						<option value={ option.Value }>{ option.Label }</option>
+					}
+				</optgroup>
+			}
+			<option value={ otherAttribute }>Other attribute…</option>
+		</select>
+	</label>
+	<div class="other-fields">
+		<label class="field">
+			<span>Endpoint</span>
+			<input type="text" name="endpoint" inputmode="numeric" autocomplete="off" value={ choice.Endpoint }/>
+		</label>
+		<label class="field">
+			<span>Cluster</span>
+			<input type="text" name="cluster" autocomplete="off" placeholder="0x0008"/>
+		</label>
+		<label class="field">
+			<span>Attribute ID</span>
+			<input type="text" name="id" autocomplete="off" placeholder="0x4000"/>
+		</label>
+		if choice.Write {
+			<label class="field wide">
+				<span>Data type</span>
+				<select name="type">
+					for _, dataType := range tasmota.DataTypes {
+						<option value={ strconv.Itoa(dataType.ID) }>{ dataType.Name }</option>
+					}
+				</select>
+			</label>
+		}
+	</div>
+	if choice.Write {
+		<label class="field">
+			<span>Value</span>
+			<input type="text" name="value" autocomplete="off"/>
+		</label>
+		<p class="hint">Numbers have the unit in which they are reported. For other attributes, enter the raw value.</p>
+		<div class="notice warning"><strong>This changes a setting of the device</strong>A wrong value can make it behave unexpectedly. Note the old value first.</div>
+	} else {
+		<p class="hint">A battery device only answers while it is awake. Press its button right before reading.</p>
+	}
+	if !choice.ClustersKnown {
+		<p class="hint">The clusters of the device are not known yet, so the list only has the usual attributes.</p>
+	}
+}
+
+templ removeDialog(view DetailView) {
+	<dialog id="remove-dialog" class="dialog" aria-labelledby="remove-title" aria-describedby="remove-text">
+		<form hx-post={ string(appURL(ctx, "/devices/"+view.ID+"/remove")) } hx-target="#live" hx-swap="outerHTML">
+			<h2 id="remove-title">Remove device</h2>
+			<p id="remove-text">The bridge asks the device to leave the network and deletes it from its list, together with its name. To use the device again, it has to be paired again.</p>
+			<div class="notice warning"><strong>Wake up battery devices first</strong>A device that is asleep or without power does not get the message and can appear again later.</div>
+			<div id="remove-error" class="dialog-error" role="alert"></div>
+			<div class="dialog-buttons">
+				<button class="button secondary" type="button" data-close>Cancel</button>
+				<button class="button danger" type="submit">Remove</button>
 			</div>
 		</form>
 	</dialog>

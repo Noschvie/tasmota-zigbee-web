@@ -52,11 +52,17 @@ func SendCT(short string, mired int) Command { return zbSend(short, "Send", "CT"
 func Read(short, attribute string) Command { return zbSend(short, "Read", attribute, true) }
 
 func zbSend(short, action, attribute string, value any) Command {
-	payload, err := json.Marshal(map[string]any{"Device": short, action: map[string]any{attribute: value}})
-	if err != nil {
+	return zbSendFields(map[string]any{"Device": short, action: map[string]any{attribute: value}})
+}
+
+func zbSendFields(fields map[string]any) Command {
+	var payload strings.Builder
+	encoder := json.NewEncoder(&payload)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(fields); err != nil {
 		panic(err) // strings, numbers and booleans only
 	}
-	return Command{Name: "ZbSend", Payload: string(payload)}
+	return Command{Name: "ZbSend", Payload: strings.TrimSpace(payload.String())}
 }
 
 // maxDimmer is the highest brightness; 255 means unknown.
@@ -110,6 +116,13 @@ func SetName(short, name string) Command {
 // Probe asks a device for its endpoints and clusters. With SetOption110 0
 // (the default) Tasmota also sets up bindings and reporting.
 func Probe(short string) Command { return Command{Name: "ZbProbe", Payload: short} }
+
+// Leave asks a device to leave the network. A device that sleeps does not get
+// the message, and the bridge does not report whether it has left.
+func Leave(short string) Command { return Command{Name: "ZbLeave", Payload: short} }
+
+// Forget removes a device from the list of the bridge.
+func Forget(short string) Command { return Command{Name: "ZbForget", Payload: short} }
 
 // PermitJoinDuration is how long the bridge accepts new devices.
 const PermitJoinDuration = 60 * time.Second

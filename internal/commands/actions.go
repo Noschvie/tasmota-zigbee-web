@@ -4,6 +4,7 @@
 package commands
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -23,9 +24,16 @@ const (
 	ctTolerance     = 5 // mired
 )
 
+// Clusters of the values that are set.
+const (
+	clusterOnOff = 0x0006
+	clusterLevel = 0x0008
+	clusterColor = 0x0300
+)
+
 // Power switches a device.
 func (s *Service) Power(id string, power tasmota.Power) error {
-	return s.setValue(id, state.Power, "Power",
+	return s.setValue(id, state.Power, "Power", clusterOnOff,
 		func(short string) tasmota.Command { return tasmota.SendPower(short, power) },
 		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
 			if report.Power == nil {
@@ -43,7 +51,7 @@ func (s *Service) Dimmer(id string, percent int) error {
 	if percent < 0 || percent > 100 {
 		return fmt.Errorf("%w: the brightness must be between 0 and 100 percent", ErrInvalid)
 	}
-	return s.setValue(id, state.Dimmer, "Dimmer",
+	return s.setValue(id, state.Dimmer, "Dimmer", clusterLevel,
 		func(short string) tasmota.Command { return tasmota.SendDimmer(short, percent) },
 		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
 			if report.Dimmer == nil {
@@ -59,7 +67,7 @@ func (s *Service) ColorTemperature(id string, mired int) error {
 	if mired < tasmota.MinCT || mired > tasmota.MaxCT {
 		return fmt.Errorf("%w: the color temperature must be between %d and %d mired", ErrInvalid, tasmota.MinCT, tasmota.MaxCT)
 	}
-	return s.setValue(id, state.CT, "CT",
+	return s.setValue(id, state.CT, "CT", clusterColor,
 		func(short string) tasmota.Command { return tasmota.SendCT(short, mired) },
 		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
 			if report.CT == nil {
@@ -76,7 +84,7 @@ func near(a, b, tolerance int) bool { return max(a-b, b-a) <= tolerance }
 // accepted the command; the value reported by the device decides. check says
 // whether a report has the value, whether it is the requested one, and what
 // to tell if it stays different.
-func (s *Service) setValue(id string, kind state.CommandKind, attribute string, command func(short string) tasmota.Command,
+func (s *Service) setValue(id string, kind state.CommandKind, attribute string, cluster int, command func(short string) tasmota.Command,
 	check func(tasmota.DeviceReport) (reported, ok bool, problem string)) error {
 	different := "" // written by match, read after the job has ended
 	return s.action(id, kind, s.timeouts.Send, func(short string) request {
@@ -91,7 +99,7 @@ func (s *Service) setValue(id string, kind state.CommandKind, attribute string, 
 					different = problem
 				}
 			}
-			return false, rejected(m, "ZbSend")
+			return false, cmp.Or(rejected(m, "ZbSend"), refused(m, short, cluster))
 		}}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -101,6 +109,122 @@ func (s *Service) setValue(id string, kind state.CommandKind, attribute string, 
 		}
 		return r
 	}, func() string { return different })
+}
+
+// ReadAttribute asks a device for the value of an attribute.
+func (s *Service) ReadAttribute(id string, target tasmota.Target) error {
+	if err := target.Check(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return s.action(id, state.ReadAttribute, s.timeouts.Send, func(short string) request {
+		return request{command: tasmota.ReadAttribute(short, target), match: matchRead(short, target)}
+	}, func() string {
+		return "The device did not report " + target.Label() + ". It may not have this attribute, or it is asleep."
+	})
+}
+
+func matchRead(short string, target tasmota.Target) matcher {
+	return func(m tasmota.Message) (bool, error) {
+		for _, report := range m.Received {
+			if report.ShortAddress != short {
+				continue
+			}
+			if _, ok := target.Find(report); ok {
+				return true, nil
+			}
+		}
+		return false, cmp.Or(rejected(m, "ZbSend"), refused(m, short, target.Cluster))
+	}
+}
+
+// WriteAttribute changes an attribute and reads it again: it succeeds when the
+// device reports the new value.
+func (s *Service) WriteAttribute(id string, write tasmota.Write) error {
+	confirmed, different := false, false // written by match, read after the job has ended
+	return s.action(id, state.WriteAttribute, s.timeouts.Send, func(short string) request {
+		read := tasmota.ReadAttribute(short, write.Target)
+		return request{command: write.Command(short), readback: &read, match: func(m tasmota.Message) (bool, error) {
+			if m.Response != nil && m.Response.ShortAddress == short && m.Response.Written(write.Cluster) {
+				confirmed = true
+			}
+			for _, report := range m.Received {
+				if report.ShortAddress != short {
+					continue
+				}
+				if value, ok := write.Find(report); ok && write.Matches(value) {
+					// The new value of an unknown attribute cannot be compared.
+					if confirmed || write.Comparable() {
+						return true, nil
+					}
+				} else if ok {
+					different = true
+				}
+			}
+			return false, cmp.Or(rejected(m, "ZbSend"), refused(m, short, write.Cluster))
+		}}
+	}, func() string {
+		switch {
+		case different:
+			return "The device still reports another value for " + write.Label() + "."
+		case confirmed:
+			return "The device accepted the value, but did not report it afterwards."
+		}
+		return "The device did not confirm the new value of " + write.Label() + "."
+	})
+}
+
+// Remove asks a device to leave the network and removes it from the list of the
+// bridge. Nobody reports whether the device has left; if it was asleep, it
+// comes back with its next message.
+func (s *Service) Remove(id string) error {
+	device, bridge, ok := s.store.Device(id)
+	switch {
+	case !ok:
+		return ErrUnknownDevice
+	case !device.Complete():
+		return ErrIncomplete
+	case !bridge.Controllable():
+		return ErrUnavailable
+	case !s.store.BeginCommand(id, state.Remove):
+		return ErrBusy
+	}
+	step := func(name string, command func(short string) tasmota.Command) (<-chan error, error) {
+		return s.queue.add(&job{timeout: s.timeouts.Query, prepare: func() (request, error) {
+			device, _, ok := s.store.Device(id)
+			if !ok {
+				return request{}, ErrUnknownDevice
+			}
+			return request{command: command(device.ShortAddress), match: func(m tasmota.Message) (bool, error) {
+				return m.Results[name] == "Done", rejected(m, name)
+			}}, nil
+		}})
+	}
+	left, err := step("ZbLeave", tasmota.Leave)
+	if err != nil {
+		s.store.EndCommand(id, sentence(err))
+		return err
+	}
+	go func() {
+		err := <-left
+		if err == nil {
+			time.Sleep(s.timeouts.Leave)
+			var forgotten <-chan error
+			if forgotten, err = step("ZbForget", tasmota.Forget); err == nil {
+				err = <-forgotten
+			}
+		}
+		if err != nil {
+			problem := deviceProblem(err)
+			if errors.Is(err, ErrTimeout) {
+				problem = bridgeSilent()
+			}
+			s.store.EndCommand(id, problem)
+			return
+		}
+		s.store.Remove(id)
+		signal(s.unsaved)
+	}()
+	return nil
 }
 
 // Rename stores a name for the device in the bridge.

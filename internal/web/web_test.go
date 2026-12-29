@@ -59,6 +59,21 @@ func (f *fakeCommands) Probe(id string) error {
 	return f.err
 }
 
+func (f *fakeCommands) ReadAttribute(id string, target tasmota.Target) error {
+	f.calls = append(f.calls, fmt.Sprint(id, " read ", target))
+	return f.err
+}
+
+func (f *fakeCommands) WriteAttribute(id string, write tasmota.Write) error {
+	f.calls = append(f.calls, id+" "+write.Command("0xE1A7").Payload)
+	return f.err
+}
+
+func (f *fakeCommands) Remove(id string) error {
+	f.calls = append(f.calls, id+" remove")
+	return f.err
+}
+
 func (f *fakeCommands) PermitJoin(open bool) error {
 	f.calls = append(f.calls, fmt.Sprint("join ", open))
 	return f.err

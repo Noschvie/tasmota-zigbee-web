@@ -3,13 +3,14 @@
 Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee Bridge Pro. It needs neither
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
-**Status: phase 3.** All functions of the first version can be used in the browser. The sign-in with Keycloak follows;
-until then, run it **only in a trusted network**.
+**Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes
+and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
+can also remove devices.
 
 | Page | Content |
 |---|---|
-| Devices | Name of the bridge (its `DeviceName`, otherwise the topic), all devices with their state and a power switch |
-| Device | Power, brightness, color temperature, name, addresses, endpoints and clusters, probe |
+| Devices | Name of the bridge (its `DeviceName`, otherwise the topic), all devices with their state, power switch or readings |
+| Device | Readings, power, brightness, color temperature, name, addresses, attributes, endpoints and clusters, probe, removal |
 | Pairing | Opens the network for 60 seconds and lists the devices that join |
 | Service | Device name and topic of the bridge, state of broker and bridge, running and failed commands |
 
@@ -66,6 +67,19 @@ always asks the device itself.
 Some devices report more than the connected lamp can do, e.g. a DALI converter with a lamp without color temperature.
 The light type in the bridge hides such controls: enter `ZbLight <device>,1` (dimmable only) in the Tasmota console, then
 press "Refresh" on the page of the device.
+
+### Attributes
+
+The page of a device lists all values it has reported. "Read" asks for one attribute; the list offers those that fit the
+clusters, others can be entered by number. If a device does not have the attribute, or sleeps, there is no answer. "Write"
+sends the value, then reads the attribute again: only the reported value counts. Numbers are entered in the unit in
+which they are reported, those of attributes without a name as raw values. The cluster Green Power (`0x0021`) is not
+available, because it contains security keys.
+
+### Removing a device
+
+"Remove device" sends `ZbLeave` and then `ZbForget`. The bridge does not report whether the device has really left. One
+that was asleep or without power does not get the message and can appear again; wake it up and remove it once more.
 
 ## Development
 

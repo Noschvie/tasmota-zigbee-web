@@ -27,7 +27,17 @@ func main() {
 		{ID: 242}}
 	bridge, err := simbridge.Start(address, "tasmota_sim", "", "",
 		simbridge.Device{Short: "0xE1A7", IEEE: "0x000D6F00AABBCCDD", Name: "Desk lamp", Model: "Zigbee 3.0 DALI CONV LI",
-			Manufacturer: "Osram Sylvania", Power: &off, Dimmer: &level, CT: &ct, Endpoints: lamp, LinkQuality: 80},
+			Manufacturer: "Osram Sylvania", Power: &off, Dimmer: &level, CT: &ct, Endpoints: lamp, LinkQuality: 80,
+			Attributes: map[string]simbridge.Attribute{
+				"0000/4000": {Name: "SWBuildID", Value: "1.0.2", ReadOnly: true},
+				"0006/4003": {Name: "StartUpOnOff", Value: 255.0},
+				"0008/0011": {Name: "OnLevel", Value: 254.0}}},
+		simbridge.Device{Short: "0x2916", IEEE: "0x000D6F00AABBCC05", Name: "Living room climate", Model: "TH01", Manufacturer: "Example",
+			LinkQuality: 116, Values: map[string]any{"Temperature": 21.72, "Humidity": 47.73, "BatteryPercentage": 87},
+			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001", "0x0402", "0x0405"}, Output: []string{}}}},
+		simbridge.Device{Short: "0x3B07", IEEE: "0x000D6F00AABBCC06", Name: "Hallway motion", Model: "PIR", Manufacturer: "Example",
+			LinkQuality: 64, Values: map[string]any{"Occupancy": 1, "Illuminance": 120, "BatteryPercentage": 55},
+			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001", "0x0400", "0x0406"}, Output: []string{}}}},
 		simbridge.Device{Short: "0x4C21", IEEE: "0x000D6F00AABBCC02", Model: "Plug", Manufacturer: "Example", LinkQuality: 41},
 		simbridge.Device{Short: "0x90B3", IEEE: "0x000D6F00AABBCC03", Name: "Unplugged lamp", Model: "Bulb",
 			Manufacturer: "Example", LinkQuality: 12, Silent: true})
