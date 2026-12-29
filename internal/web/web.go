@@ -80,6 +80,7 @@ type KNX interface {
 	Status() knx.Status
 	Link(id string) knx.LinkStatus
 	SetLink(id string, link knx.Link) error
+	Datapoints(ctx context.Context, search string) ([]knx.Datapoint, error)
 }
 
 // Dependencies of the handler.
@@ -153,6 +154,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	h.groupRoutes(mux)
 	if h.KNX != nil {
 		mux.HandleFunc("GET /devices/{device}/knx", h.knxForm)
+		mux.HandleFunc("GET /knx/datapoints", h.knxDatapoints)
 		mux.HandleFunc("POST /devices/{device}/knx", h.setKNX)
 	}
 	mux.HandleFunc("POST /pairing", h.permitJoin)

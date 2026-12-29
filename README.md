@@ -113,6 +113,9 @@ device and show its state. The page of the device has a panel "KNX" for up to fo
 "Brightness when switched on" is optional: every telegram that switches on then sets this brightness, also if the lamp is
 on already. Without it, the lamp decides, usually for the last brightness. Switching on the pages is not affected.
 
+The fields of the dialog offer the group addresses of the gateway, searchable by name, address and data type. The list
+only has addresses whose data type fits or is not known. It is at most one minute old. An address can also be typed.
+
 The OAuth client needs the scopes `read` and `write` in `OAUTH_CLIENTS` of the gateway. Without `write`, telegrams still
 control the devices, but no status is sent. All addresses must be part of the ETS project in the gateway.
 
@@ -127,7 +130,12 @@ control the devices, but no status is sent. All addresses must be part of the ET
 - Dimming with a long key press (3.007) is not supported yet, nor are groups of devices.
 - Do not run another link between the same addresses and devices, e.g. in Node-RED, at the same time.
 
-The addresses are kept in `knx.json` in `DATA_DIR`. They are deleted when the device is removed here.
+A link refers to the datapoint in the gateway; the group address is an attribute of it. If an address changes in ETS,
+the link follows after the import into the gateway, and the page shows the new address after at most 24 minutes. If the
+datapoint is gone, for example after a change to another ETS project, the panel says so, and the address must be chosen again.
+
+The links are kept in `knx.json` in `DATA_DIR`. They are deleted when the device is removed here. Files of older versions,
+which only have addresses, get their datapoints with the first connection to the gateway.
 
 ### Removing a device
 

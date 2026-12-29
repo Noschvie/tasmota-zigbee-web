@@ -23,13 +23,21 @@ func main() {
 	if len(os.Args) > 1 {
 		address = os.Args[1]
 	}
-	gateway := simknx.New(
+	points := []simknx.Point{
 		simknx.Point{Address: "1/1/1", DPT: "1.001", Title: "Desk lamp switch", Seen: true},
 		simknx.Point{Address: "1/1/2", DPT: "1.001", Title: "Desk lamp switch status"},
 		simknx.Point{Address: "1/1/3", DPT: "5.001", Title: "Desk lamp brightness", Seen: true},
 		simknx.Point{Address: "1/1/4", DPT: "5.001", Title: "Desk lamp brightness status"},
 		simknx.Point{Address: "1/1/5", DPT: "1.001", Title: "New push button"},
-		simknx.Point{Address: "1/1/6", DPT: "9.001", Title: "Room temperature", Seen: true})
+		simknx.Point{Address: "1/1/6", DPT: "9.001", Title: "Room temperature", Seen: true}}
+	for i, room := range []string{"Kitchen", "Living room", "Bedroom", "Office", "Bathroom", "Hall", "Garage", "Garden"} {
+		for j, kind := range []struct{ title, dpt string }{{"ceiling lamp switch", "switch"}, {"ceiling lamp switch status", "switch"},
+			{"ceiling lamp dimming", "dimming"}, {"ceiling lamp brightness", "scaling"}, {"ceiling lamp brightness status", "scaling"},
+			{"blinds up/down", "upDown"}, {"temperature", "valueTemp"}, {"spare", ""}} {
+			points = append(points, simknx.Point{Address: fmt.Sprintf("2/%d/%d", i, j+1), DPT: kind.dpt, Title: room + " " + kind.title})
+		}
+	}
+	gateway := simknx.New(points...)
 	server := &http.Server{Addr: address, Handler: gateway, ReadHeaderTimeout: 5 * time.Second}
 	go func() { log.Fatal(server.ListenAndServe()) }()
 	fmt.Printf("simulated KNX gateway on http://%s, client %s, secret %s\n", address, simknx.ClientID, simknx.ClientSecret)

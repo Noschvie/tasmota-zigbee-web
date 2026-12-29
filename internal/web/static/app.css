@@ -878,6 +878,35 @@ dialog.dialog::backdrop { background: var(--backdrop); }
 }
 .field input:focus, .field select:focus { outline: var(--focus-ring); outline-offset: var(--focus-inside-offset); outline-width: var(--focus-inside-width); border-color: var(--accent); }
 
+/* Text field with a list to choose from. The list is placed by app.js, so that
+   neither the dialog nor the keyboard of a tablet covers it. */
+.lookup > label { color: var(--muted); font-size: var(--fs-small); font-weight: 500; }
+.lookup-input { position: relative; }
+.lookup .lookup-input input { padding-right: 30px; text-overflow: ellipsis; }
+.lookup-caret { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); color: var(--subtle); font-size: var(--fs-badge); pointer-events: none; }
+.field > .lookup-title { min-height: 1lh; overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.lookup-list {
+	position: fixed;
+	z-index: 1;
+	overflow: auto;
+	overscroll-behavior: contain;
+	border: 1px solid var(--line-strong);
+	border-radius: 8px;
+	background: var(--surface);
+	box-shadow: var(--shadow-lg);
+}
+.lookup-list[hidden] { display: none; }
+.lookup-option { display: flex; min-height: var(--ctl); align-items: center; justify-content: space-between; gap: 12px; padding: 5px 10px; cursor: pointer; }
+.lookup-name { min-width: 0; overflow-wrap: anywhere; }
+.lookup-meta { display: flex; flex: none; gap: 10px; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.lookup-meta code { color: var(--ink); font-family: var(--font-mono), monospace; }
+.lookup-option.current { font-weight: 600; }
+.lookup-option[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+@media (hover: hover) { .lookup-option:not([aria-selected="true"]):hover { background: var(--surface-soft); } }
+.dialog .lookup-note { margin: 0; padding: 8px 10px; color: var(--muted); font-size: var(--fs-small); }
+.dialog .lookup-note:empty { display: none; }
+.dialog .lookup-note.failed { color: var(--bad); }
+
 @media (min-width: 45rem) and (max-width: 56.25rem) {
 	.device-details .field-list { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
 }

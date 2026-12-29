@@ -7,6 +7,7 @@
 package simknx
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -28,6 +29,7 @@ const (
 // Point is a group address of the ETS project.
 type Point struct {
 	Address, DPT, Title string
+	ID                  string // New sets one if it is empty
 	// Seen is true once a telegram has been stored. Until then the gateway
 	// does not accept a subscription.
 	Seen bool
@@ -59,13 +61,14 @@ type token struct {
 type client struct {
 	mu       sync.Mutex // for writing
 	conn     *websocket.Conn
-	followed map[string]bool // by address; Gateway.mu
+	followed map[string]bool // by datapoint; Gateway.mu
 }
 
 // New returns a gateway with an ETS project.
 func New(points ...Point) *Gateway {
 	g := &Gateway{scopes: []string{"read", "write"}, life: 24 * time.Minute, tokens: map[string]token{}, clients: map[*client]bool{}}
 	for _, point := range points {
+		point.ID = cmp.Or(point.ID, id(point.Address))
 		g.points = append(g.points, &point)
 	}
 	g.mux.HandleFunc("POST /oauth/access", g.access)
@@ -99,6 +102,18 @@ func (g *Gateway) SetFailing(failing bool) {
 	g.failing = failing
 }
 
+// Renumber gives a datapoint another address, as a new import of the ETS
+// project does; "" removes it.
+func (g *Gateway) Renumber(address, to string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if point := g.find(address); to != "" {
+		point.Address = to
+	} else {
+		g.points = slices.DeleteFunc(g.points, func(p *Point) bool { return p == point })
+	}
+}
+
 // Restart forgets all tokens and closes all connections.
 func (g *Gateway) Restart() {
 	g.mu.Lock()
@@ -121,8 +136,9 @@ func (g *Gateway) Writes() []Write {
 func (g *Gateway) Connections(address string) (total, following int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	point := g.find(address)
 	for c := range g.clients {
-		if c.followed[address] {
+		if point != nil && c.followed[point.ID] {
 			following++
 		}
 	}
@@ -144,7 +160,7 @@ func (g *Gateway) TelegramAt(address string, value any, at time.Time) {
 	data := resource(point)
 	data["attributes"] = map[string]any{"value": fmt.Sprint(value), "valueType": "string", "timestamp": at.UTC().Format("2006-01-02T15:04:05.000000Z")}
 	for c := range g.clients {
-		if c.followed[address] {
+		if c.followed[point.ID] {
 			c.send(map[string]any{"type": "update", "data": []any{data}})
 		}
 	}
@@ -152,7 +168,7 @@ func (g *Gateway) TelegramAt(address string, value any, at time.Time) {
 
 func (g *Gateway) find(address string) *Point {
 	for _, point := range g.points {
-		if point.Address == address || id(point.Address) == address {
+		if point.Address == address || point.ID == address {
 			return point
 		}
 	}
@@ -162,7 +178,7 @@ func (g *Gateway) find(address string) *Point {
 func id(address string) string { return "id-" + strings.ReplaceAll(address, "/", "-") }
 
 func resource(point *Point) map[string]any {
-	return map[string]any{"id": id(point.Address), "type": "datapoint", "attributes": map[string]any{"title": point.Title},
+	return map[string]any{"id": point.ID, "type": "datapoint", "attributes": map[string]any{"title": point.Title},
 		"meta": map[string]any{"ga": point.Address, "dpt": point.DPT, "datapointId": "GA-" + point.Address}}
 }
 
@@ -214,11 +230,26 @@ func (g *Gateway) lookup(w http.ResponseWriter, r *http.Request) {
 	if _, ok := g.allowed(w, r, "read"); !ok {
 		return
 	}
+	query := r.URL.Query()
+	points := g.points
+	if address := cmp.Or(query.Get("filter[ga]"), query.Get("filter[datapointId]")); address != "" {
+		points = nil
+		if point := g.find(address); point != nil {
+			points = []*Point{point}
+		}
+	}
+	size, _ := strconv.Atoi(query.Get("page[size]"))
+	if size <= 0 {
+		size = 100
+	}
+	size = min(size, 1000)
+	page, _ := strconv.Atoi(query.Get("page[number]")) // from 0
+	first := min(max(page, 0)*size, len(points))
 	data := []any{}
-	if point := g.find(r.URL.Query().Get("filter[ga]")); point != nil {
+	for _, point := range points[first:min(first+size, len(points))] {
 		data = append(data, resource(point))
 	}
-	answer(w, 200, map[string]any{"data": data})
+	answer(w, 200, map[string]any{"meta": map[string]any{"collection": map[string]int{"number": page, "size": size, "total": len(points)}}, "data": data})
 }
 
 func (g *Gateway) write(w http.ResponseWriter, r *http.Request) {
@@ -315,8 +346,8 @@ func (g *Gateway) connect(w http.ResponseWriter, r *http.Request) {
 		subscribed := []any{}
 		g.mu.Lock()
 		for _, item := range message.Items {
-			if point := g.find(item.ID); point != nil && point.Seen && !c.followed[point.Address] {
-				c.followed[point.Address] = true
+			if point := g.find(item.ID); point != nil && point.Seen && !c.followed[point.ID] {
+				c.followed[point.ID] = true
 				subscribed = append(subscribed, map[string]string{"id": item.ID, "type": "datapoint"})
 			}
 		}

@@ -128,6 +128,170 @@ document.addEventListener("click", (event) => {
 	if (toggle) setSection(toggle.dataset.toggle, toggle.getAttribute("aria-expanded") !== "true");
 });
 
+// Text fields with a list to choose from (knxField in knx.templ). The server
+// searches. The list opens with a click, by typing or with the arrow down, and
+// shows everything until something is typed. Focus stays in the field.
+(() => {
+	const delay = 150;
+	const gap = 4; // between field and list
+	let open = null; // the open field: { box, input, list }
+	let timer = 0;
+	let request = null;
+
+	const parts = (target) => {
+		const box = target instanceof Element ? target.closest("[data-lookup]") : null;
+		return box && { box, input: box.querySelector("input"), list: box.querySelector(".lookup-list") };
+	};
+	const options = () => [...(open?.list.querySelectorAll("[role=option]") ?? [])];
+	const active = () => open?.list.querySelector("[aria-selected=true]");
+
+	// Below the field, or above it if there is more room, within the part of
+	// the page that a keyboard on the screen leaves visible.
+	const place = () => {
+		if (!open) return;
+		const field = open.input.getBoundingClientRect();
+		const view = window.visualViewport;
+		const top = view?.offsetTop ?? 0;
+		const bottom = top + (view?.height ?? window.innerHeight);
+		const below = bottom - field.bottom - 2 * gap;
+		const above = field.top - top - 2 * gap;
+		const up = below < 220 && above > below;
+		const { style } = open.list;
+		style.left = `${field.left}px`;
+		style.width = `${field.width}px`;
+		style.maxHeight = `${Math.max(80, Math.min(320, up ? above : below))}px`;
+		style.top = up ? "auto" : `${field.bottom + gap}px`;
+		style.bottom = up ? `${document.documentElement.clientHeight - field.top + gap}px` : "auto";
+	};
+
+	const close = () => {
+		clearTimeout(timer);
+		request?.abort();
+		if (!open) return;
+		open.list.hidden = true;
+		open.list.replaceChildren();
+		open.list.removeAttribute("style"); // htmx would copy it, which the CSP forbids
+		open.input.setAttribute("aria-expanded", "false");
+		open.input.removeAttribute("aria-activedescendant");
+		open = null;
+	};
+
+	const note = (text) => {
+		const line = document.createElement("p");
+		line.className = "lookup-note";
+		line.textContent = text;
+		open.list.replaceChildren(line);
+	};
+
+	const load = async (search) => {
+		request?.abort();
+		const current = (request = new AbortController());
+		const field = open;
+		let html = "";
+		try {
+			const response = await fetch(`${field.box.dataset.lookup}&q=${encodeURIComponent(search)}`, { signal: current.signal });
+			if (response.ok) html = await response.text();
+		} catch {
+			// no answer, or not needed any more
+		}
+		if (current.signal.aborted || open !== field) return;
+		if (html) field.list.innerHTML = html;
+		else note("The list is not available. You can still type an address.");
+		field.list.scrollTop = 0;
+		field.input.removeAttribute("aria-activedescendant");
+		options().forEach((option, i) => {
+			option.id = `${field.list.id}-${i}`;
+			if (option.dataset.address === field.input.value.trim()) {
+				option.classList.add("current");
+				option.scrollIntoView({ block: "nearest" });
+			}
+		});
+		place();
+	};
+
+	const show = (field, search, wait) => {
+		if (open?.input !== field.input) {
+			close();
+			open = field;
+			field.list.hidden = false;
+			field.input.setAttribute("aria-expanded", "true");
+			note("Loading…");
+			place();
+		}
+		clearTimeout(timer);
+		timer = setTimeout(load, wait, search);
+	};
+
+	const mark = (option) => {
+		active()?.setAttribute("aria-selected", "false");
+		option.setAttribute("aria-selected", "true");
+		option.scrollIntoView({ block: "nearest" });
+		open.input.setAttribute("aria-activedescendant", option.id);
+	};
+
+	const choose = (option) => {
+		open.input.value = option.dataset.address;
+		open.box.querySelector(".lookup-title").textContent = option.dataset.title;
+		close();
+	};
+
+	document.addEventListener("click", (event) => {
+		const field = parts(event.target);
+		if (open && field?.box !== open.box) close();
+		if (!field) return;
+		const option = event.target.closest("[role=option]");
+		if (option) {
+			choose(option);
+		} else if (event.target === field.input && open?.input !== field.input) {
+			field.input.select(); // typing replaces the address
+			show(field, "", 0);
+		}
+	});
+	// A press on the list must not take the focus away from the field.
+	document.addEventListener("mousedown", (event) => {
+		if (event.target instanceof Element && event.target.closest(".lookup-list")) event.preventDefault();
+	});
+	document.addEventListener("input", (event) => {
+		const field = parts(event.target);
+		if (!field) return;
+		field.box.querySelector(".lookup-title").textContent = "";
+		show(field, field.input.value, delay);
+	});
+	document.addEventListener("focusout", (event) => {
+		if (open && event.target === open.input) close();
+	});
+	document.addEventListener("keydown", (event) => {
+		const field = parts(event.target);
+		if (!field || event.isComposing) return;
+		const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+		if (step) {
+			event.preventDefault();
+			if (!open) {
+				show(field, "", 0);
+				return;
+			}
+			const all = options();
+			if (!all.length) return;
+			const at = all.indexOf(active());
+			mark(all[at < 0 ? (step > 0 ? 0 : all.length - 1) : (at + step + all.length) % all.length]);
+		} else if (event.key === "Enter" && active()) {
+			event.preventDefault();
+			choose(active());
+		} else if (event.key === "Escape" && open) {
+			event.preventDefault(); // the dialog stays open
+			close();
+		}
+	});
+	document.addEventListener("submit", close, true);
+	document.addEventListener("close", close, true); // the dialog
+	document.addEventListener("scroll", (event) => {
+		if (open && event.target !== open.list) place();
+	}, true);
+	window.addEventListener("resize", place);
+	window.visualViewport?.addEventListener("resize", place);
+	window.visualViewport?.addEventListener("scroll", place);
+})();
+
 // Live data: one EventSource per page. The server sends finished HTML:
 //   snapshot        the live region of the page (id "live"), first after every
 //                   connection and then whenever it has changed
