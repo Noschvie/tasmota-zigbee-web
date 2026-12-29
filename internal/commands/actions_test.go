@@ -147,12 +147,15 @@ func TestSetLight(t *testing.T) {
 	if got := f.run(t, id, f.SetLight(id, 1)); got.Phase != state.Idle || f.sent("ZbLight 0x0003,1") != 1 {
 		t.Fatalf("set: %+v, %v", got, f.bridge.Commands())
 	}
-	for name, action := range map[string]func(string) error{"probe": f.Probe, "refresh": f.RefreshDevice} {
-		if got := f.run(t, id, action(id)); got.Phase != state.Idle {
-			t.Errorf("%s: %+v", name, got)
+	for _, step := range []struct { // in this order: only the probe reports the clusters
+		name string
+		run  func(string) error
+	}{{"probe", f.Probe}, {"refresh", f.RefreshDevice}} {
+		if got := f.run(t, id, step.run(id)); got.Phase != state.Idle {
+			t.Errorf("%s: %+v", step.name, got)
 		}
 		if d := f.device(id); d.HasColorTemperature() || !d.Dimmable() || !d.HasInput(state.ClusterColor) {
-			t.Errorf("after %s: %+v", name, d)
+			t.Errorf("after %s: %+v", step.name, d)
 		}
 	}
 }
