@@ -53,6 +53,8 @@ type Device struct {
 	Bindings []Binding
 	// NoBindingTable is true for devices that do not list their bindings.
 	NoBindingTable bool
+
+	moving *movement
 }
 
 // Scene is what a device remembers.
@@ -251,6 +253,7 @@ func (b *Bridge) Publish(kind, name, payload string, retained bool) {
 func (b *Bridge) find(short string) *Device {
 	for _, device := range b.devices {
 		if device.Short == short {
+			device.settle()
 			return device
 		}
 	}
@@ -484,6 +487,8 @@ func (b *Bridge) deliver(device *Device, request sendRequest, quiet bool) {
 	}
 	b.mu.Lock()
 	send, _ := request.Send.(map[string]any)
+	raw, _ := request.Send.(string)
+	device.move(raw, send)
 	for name, value := range send {
 		number, isNumber := value.(float64)
 		level := int(number)

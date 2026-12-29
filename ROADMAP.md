@@ -21,6 +21,7 @@ also worked with real hardware, so far one Tasmota bridge with one dimmable lamp
 | Reporting and bindings | Not confirmed yet |
 | Map of the network | Confirmed |
 | KNX: switch, brightness and their status, datapoints chosen from a list | Not confirmed yet |
+| KNX: dimming with a long key press (data type 3.007) | Not confirmed yet |
 
 ## Next
 
@@ -42,4 +43,3 @@ The order is not decided.
 ## On hold
 
 - Setting the color of lamps: there is no color lamp to test with.
-- Dimming with a long key press from KNX (data type 3.007): it probably needs an addition to the KNX gateway first.

@@ -71,6 +71,7 @@ func (h *handler) knxView(d state.Device) *KNXView {
 	add("Switch", "From KNX", link.SwitchState)
 	add("Switch status", "To KNX", link.SwitchStatusState)
 	add("Brightness", "From KNX", link.BrightnessState)
+	add("Dimming", "From KNX", link.DimmingState)
 	add("Brightness status", "To KNX", link.BrightnessStatusState)
 	return view
 }
@@ -84,7 +85,7 @@ func (h *handler) knxForm(w http.ResponseWriter, r *http.Request) {
 	}
 	status := h.KNX.Link(device.ID)
 	link := status.Link
-	h.render(w, r, http.StatusOK, knxFields(status, device.Dimmable() || link.Brightness.Address != "" || link.BrightnessStatus.Address != "" || link.OnBrightness > 0))
+	h.render(w, r, http.StatusOK, knxFields(status, device.Dimmable() || link.Brightness.Address != "" || link.BrightnessStatus.Address != "" || link.Dimming.Address != "" || link.OnBrightness > 0))
 }
 
 // maxChoices limits the list below a field; nobody scrolls further.
@@ -101,8 +102,11 @@ type KNXChoices struct {
 // knxDatapoints answers with the list below a field for a group address.
 func (h *handler) knxDatapoints(w http.ResponseWriter, r *http.Request) {
 	use := knx.ForSwitch
-	if r.FormValue("use") == useBrightness {
+	switch r.FormValue("use") {
+	case useBrightness:
 		use = knx.ForBrightness
+	case useDimming:
+		use = knx.ForDimming
 	}
 	var choices KNXChoices
 	points, err := h.KNX.Datapoints(r.Context(), r.FormValue("q"))
@@ -140,6 +144,7 @@ func (h *handler) setKNX(w http.ResponseWriter, r *http.Request) {
 		return h.KNX.SetLink(id, knx.Link{OnBrightness: on,
 			Switch: knx.At(r.PostForm.Get("switch")), SwitchStatus: knx.At(r.PostForm.Get("switch-status")),
 			Brightness: knx.At(r.PostForm.Get("brightness")), BrightnessStatus: knx.At(r.PostForm.Get("brightness-status")),
+			Dimming: knx.At(r.PostForm.Get("dimming")),
 		})
 	})
 	if problem != "" {

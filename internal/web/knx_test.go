@@ -78,7 +78,13 @@ func TestKNX(t *testing.T) {
 	if w := postFrom(handler, "live", lampPath+"/knx", form); w.Code != 202 || module.link.Link.OnBrightness != 20 {
 		t.Errorf("status %d, link %+v", w.Code, module.link.Link)
 	}
-	contains(t, get(handler, lampPath).Body.String(), "On sets 20 %")
+	form.Set("dimming", "1/1/8")
+	if w := postFrom(handler, "live", lampPath+"/knx", form); w.Code != 202 || module.link.Link.Dimming != knx.At("1/1/8") {
+		t.Errorf("status %d, link %+v", w.Code, module.link.Link)
+	}
+	module.link.DimmingState = knx.AddressStatus{Address: "1/1/8", Value: "Brighter"}
+	contains(t, get(handler, lampPath).Body.String(), "On sets 20 %", "Dimming", "1/1/8", "Brighter")
+	contains(t, get(handler, lampPath+"/knx").Body.String(), `name="dimming" value="1/1/8"`, `data-lookup="/knx/datapoints?use=dimming"`)
 	contains(t, get(handler, lampPath+"/knx").Body.String(), `name="on-brightness" value="20"`)
 	for _, text := range []string{"0", "bright"} {
 		form.Set("on-brightness", text)
@@ -102,11 +108,12 @@ func TestKNX(t *testing.T) {
 func TestKNXDatapoints(t *testing.T) {
 	_, store, fake, hub := setup(t, "")
 	module := &fakeKNX{points: []knx.Datapoint{
-		{Address: "1/1/1", Title: "<b>Button</b>", Type: "1.001"}, {Address: "1/1/3", Title: "Level", Type: "5.001"}, {Address: "1/1/7", Title: "Untyped"}}}
+		{Address: "1/1/1", Title: "<b>Button</b>", Type: "1.001"}, {Address: "1/1/3", Title: "Level", Type: "5.001"}, {Address: "1/1/7", Title: "Untyped"},
+		{Address: "1/1/8", Title: "Long press", Type: "3.007"}}}
 	handler := NewHandler(Dependencies{State: store, Commands: fake, Live: hub, KNX: module, Logger: slog.New(slog.DiscardHandler)})
 
 	list := get(handler, "/knx/datapoints?use=switch&q=a+b").Body.String()
-	contains(t, list, `data-address="1/1/1"`, "&lt;b&gt;Button&lt;/b&gt;", `data-address="1/1/7"`, "No data type", "another data type: 1.")
+	contains(t, list, `data-address="1/1/1"`, "&lt;b&gt;Button&lt;/b&gt;", `data-address="1/1/7"`, "No data type", "another data type: 2.")
 	lacks(t, list, "Level")
 	if module.search != "a b" {
 		t.Errorf("search %q", module.search)
@@ -114,6 +121,10 @@ func TestKNXDatapoints(t *testing.T) {
 	list = get(handler, "/knx/datapoints?use=brightness").Body.String()
 	contains(t, list, "Level", "Untyped")
 	lacks(t, list, "Button")
+
+	list = get(handler, "/knx/datapoints?use=dimming").Body.String()
+	contains(t, list, "Long press", "Untyped")
+	lacks(t, list, "Level")
 
 	module.points = slices.Repeat(module.points[:1], maxChoices+5)
 	contains(t, get(handler, "/knx/datapoints?use=switch").Body.String(), "5 more.")

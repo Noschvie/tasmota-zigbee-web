@@ -250,7 +250,8 @@ func (c *client) write(ctx context.Context, id, value string) error {
 	return c.api(ctx, http.MethodPut, "datapoints/values", nil, scopeWrite, body, nil)
 }
 
-// telegram is a value from the bus.
+// telegram is a value from the bus. The gateway sends every value as text,
+// also objects, which are JSON then.
 type telegram struct {
 	datapoint, address, value, dpt string
 	stamp                          string // when the gateway received it

@@ -98,27 +98,8 @@ func (s *Service) readValues(ctx context.Context, id string, background bool) er
 		if !v.offered(d) || background && v.known(d) {
 			continue
 		}
-		result, err := s.queue.add(&job{timeout: s.timeouts.Send, background: background, prepare: func() (request, error) {
-			d, _, ok := s.store.Device(id)
-			if !ok {
-				return request{}, ErrUnknownDevice
-			}
-			short := d.ShortAddress
-			return request{command: tasmota.ToDevice(short, 0).Read(v.attribute), match: func(m tasmota.Message) (bool, error) {
-				for _, report := range m.Received {
-					if report.ShortAddress == short && v.reported(report) {
-						return true, nil
-					}
-				}
-				return false, rejected(m, "ZbSend")
-			}}, nil
-		}})
-		if err != nil {
-			return err
-		}
-		select {
-		case err = <-result:
-		case <-ctx.Done():
+		err := s.readValue(ctx, id, v, background)
+		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil && !(answered && errors.Is(err, ErrTimeout)) {
@@ -127,4 +108,32 @@ func (s *Service) readValues(ctx context.Context, id string, background bool) er
 		answered = true
 	}
 	return nil
+}
+
+// readValue asks a device for one value and waits for the answer.
+func (s *Service) readValue(ctx context.Context, id string, v value, background bool) error {
+	result, err := s.queue.add(&job{timeout: s.timeouts.Send, background: background, prepare: func() (request, error) {
+		d, _, ok := s.store.Device(id)
+		if !ok {
+			return request{}, ErrUnknownDevice
+		}
+		short := d.ShortAddress
+		return request{command: tasmota.ToDevice(short, 0).Read(v.attribute), match: func(m tasmota.Message) (bool, error) {
+			for _, report := range m.Received {
+				if report.ShortAddress == short && v.reported(report) {
+					return true, nil
+				}
+			}
+			return false, rejected(m, "ZbSend")
+		}}, nil
+	}})
+	if err != nil {
+		return err
+	}
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
