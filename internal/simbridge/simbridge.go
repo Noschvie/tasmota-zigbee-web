@@ -28,6 +28,11 @@ type Device struct {
 	LinkQuality                            int
 	// Silent devices accept commands but never report a value.
 	Silent bool
+	// Forgotten values are missing in ZbInfo until the device reports one,
+	// as after a restart of the bridge.
+	Forgotten bool
+	// Config is what ZbInfo says about the endpoints, e.g. "L01.2".
+	Config []string
 }
 
 // Endpoint is an endpoint with its clusters. One without clusters is listed
@@ -289,7 +294,11 @@ func (b *Bridge) command(name, payload string) {
 		for _, endpoint := range device.Endpoints {
 			endpoints = append(endpoints, endpoint.ID)
 		}
-		b.sensor(name, device, map[string]any{"IEEEAddr": device.IEEE, "ModelId": device.Model,
+		known := *device
+		if device.Forgotten {
+			known.Power, known.Dimmer, known.CT = nil, nil, nil
+		}
+		b.sensor(name, &known, map[string]any{"Config": device.Config, "IEEEAddr": device.IEEE, "ModelId": device.Model,
 			"Manufacturer": device.Manufacturer, "Endpoints": endpoints, "Reachable": !device.Silent, "LastSeen": 5})
 		b.mu.Unlock()
 		b.result(map[string]string{name: "Done"})
@@ -376,9 +385,21 @@ func (b *Bridge) send(payload string) {
 			device.Power = &power
 		}
 	}
+	device.Forgotten = false
+	reported := *device
+	if request.Read != nil { // only the values that were asked for
+		for name, value := range map[string]**int{"Power": &reported.Power, "Dimmer": &reported.Dimmer, "CT": &reported.CT} {
+			if !request.Read[name] {
+				*value = nil
+			}
+		}
+		if reported.Power == nil && reported.Dimmer == nil && reported.CT == nil {
+			quiet = true // an unsupported attribute is not reported
+		}
+	}
 	b.mu.Unlock()
 	if !quiet {
-		b.report(device)
+		b.report(&reported)
 	}
 }
 
