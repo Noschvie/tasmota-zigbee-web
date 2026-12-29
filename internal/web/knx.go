@@ -4,8 +4,12 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 
+	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
 	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
 	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
@@ -19,6 +23,8 @@ type KNXView struct {
 	// Dropped is why the last telegram was not carried out.
 	Dropped string
 	Rows    []KNXRow
+	// OnBrightness is set by a telegram to switch on; "" if there is none.
+	OnBrightness string
 }
 
 // KNXRow is one group address.
@@ -59,6 +65,9 @@ func (h *handler) knxView(d state.Device) *KNXView {
 		}
 		view.Rows = append(view.Rows, row)
 	}
+	if link.Link.OnBrightness > 0 {
+		view.OnBrightness = fmt.Sprintf("%d %%", link.Link.OnBrightness)
+	}
 	add("Switch", "From KNX", link.SwitchState)
 	add("Switch status", "To KNX", link.SwitchStatusState)
 	add("Brightness", "From KNX", link.BrightnessState)
@@ -74,7 +83,7 @@ func (h *handler) knxForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link := h.KNX.Link(device.ID).Link
-	h.render(w, r, http.StatusOK, knxFields(link, device.Dimmable() || link.Brightness != "" || link.BrightnessStatus != ""))
+	h.render(w, r, http.StatusOK, knxFields(link, device.Dimmable() || link.Brightness != "" || link.BrightnessStatus != "" || link.OnBrightness > 0))
 }
 
 func (h *handler) setKNX(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +93,14 @@ func (h *handler) setKNX(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, problem := h.act(w, r, func() error {
-		return h.KNX.SetLink(id, knx.Link{
+		on := 0
+		if text := strings.TrimSpace(r.PostForm.Get("on-brightness")); text != "" {
+			var err error
+			if on, err = strconv.Atoi(text); err != nil || on < 1 {
+				return fmt.Errorf("%w: the brightness when switched on must be between 1 and 100 percent", commands.ErrInvalid)
+			}
+		}
+		return h.KNX.SetLink(id, knx.Link{OnBrightness: on,
 			Switch: r.PostForm.Get("switch"), SwitchStatus: r.PostForm.Get("switch-status"),
 			Brightness: r.PostForm.Get("brightness"), BrightnessStatus: r.PostForm.Get("brightness-status"),
 		})

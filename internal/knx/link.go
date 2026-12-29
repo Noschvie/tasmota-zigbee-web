@@ -20,6 +20,9 @@ type Link struct {
 	SwitchStatus     string `json:"switchStatus,omitempty"`     // DPT 1, to the bus
 	Brightness       string `json:"brightness,omitempty"`       // DPT 5.001, from the bus
 	BrightnessStatus string `json:"brightnessStatus,omitempty"` // DPT 5.001, to the bus
+	// OnBrightness is the brightness in percent that a telegram to switch on
+	// sets; 0 leaves it to the device.
+	OnBrightness int `json:"onBrightness,omitempty"`
 }
 
 // Links are the links by IEEE address of the device.
@@ -60,6 +63,12 @@ func (l Link) normalize() (Link, error) {
 		if *address, err = parseAddress(*address); err != nil {
 			return Link{}, err
 		}
+	}
+	if l.OnBrightness < 0 || l.OnBrightness > 100 {
+		return Link{}, fmt.Errorf("the brightness when switched on must be between 1 and 100 percent")
+	}
+	if l.OnBrightness > 0 && l.Switch == "" {
+		return Link{}, fmt.Errorf("the brightness when switched on needs a group address for switching")
 	}
 	all := l.all()
 	slices.Sort(all)
