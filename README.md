@@ -63,6 +63,10 @@ runs by itself: with `SetOption110 0`, the default, it also sets up bindings and
 After a start, values that the bridge does not know are read from lamps and switches. "Refresh" on the page of a device
 always asks the device itself.
 
+Some devices report more than the connected lamp can do, e.g. a DALI converter with a lamp without color temperature.
+The light type in the bridge hides such controls: enter `ZbLight <device>,1` (dimmable only) in the Tasmota console, then
+press "Refresh" on the page of the device.
+
 ## Development
 
 ```sh

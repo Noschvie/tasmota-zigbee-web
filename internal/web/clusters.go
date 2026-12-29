@@ -77,12 +77,18 @@ func clusterSupport(d state.Device, cluster string) support {
 	return supportUnknown
 }
 
-// lightSupport says which controls a device gets because of its type. It only
-// counts as long as the clusters are unknown.
+// lightSupport says which controls a device gets because of its type while its
+// clusters are unknown.
 func lightSupport(d state.Device) (level, colorTemp bool) {
 	light := d.LightType()
 	return light >= state.LightDimmable, light == state.LightCT || light == state.LightRGBCW
 }
+
+// excluded reports whether the light type stored in the bridge rules out a
+// control, also against clusters and reported values: a DALI converter offers
+// color temperature even if the connected lamp has none. The model alone never
+// rules anything out.
+func excluded(d state.Device, byType bool) bool { return d.Light != nil && !byType }
 
 // controllable combines what the clusters and the type of a device say.
 func controllable(d state.Device, cluster string, byType bool) bool {

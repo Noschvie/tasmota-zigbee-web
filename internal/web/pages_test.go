@@ -111,6 +111,25 @@ func TestControlsFollowLightType(t *testing.T) {
 	}
 }
 
+// The light type of the bridge says what the connected lamp can do, whatever
+// clusters and values the device reports.
+func TestLightTypeExcludesControls(t *testing.T) {
+	handler, store, _, _ := setup(t, "")
+	const id = "0x0000000000000002"
+	path := "/devices/" + id
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: id, Model: "Zigbee 3.0 DALI CONV LI", Endpoints: []int{1}, Dimmer: ptr(30), CT: ptr(300)})
+	store.SetClusters(tasmota.ClusterReport{ShortAddress: "0x0002", Endpoint: 1, Input: []string{"0x0006", "0x0008", "0x0300"}})
+	contains(t, get(handler, path).Body.String(), path+"/dimmer", path+"/color-temperature")
+
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", Light: ptr(1)})
+	body := get(handler, path).Body.String()
+	contains(t, body, path+"/dimmer")
+	lacks(t, body, path+"/color-temperature")
+
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", Light: ptr(0)})
+	lacks(t, get(handler, path).Body.String(), path+"/dimmer")
+}
+
 func TestActions(t *testing.T) {
 	handler, store, fake, _ := setup(t, "")
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Dimmer: ptr(100), CT: ptr(250)})
