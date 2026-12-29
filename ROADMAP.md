@@ -11,9 +11,10 @@ also worked with real hardware, so far one Tasmota bridge with one dimmable lamp
 | Function | Real hardware |
 |---|---|
 | Device list with live state | Confirmed |
-| Power and brightness of a lamp are shown | Confirmed |
+| Showing power and brightness of a lamp | Confirmed |
 | Choosing the lamp type, which hides controls the lamp does not have | Confirmed |
-| Power, brightness and color temperature are set | Not confirmed yet |
+| Switching and dimming a lamp | Confirmed |
+| Setting the color temperature | Not confirmed yet |
 | Pairing, renaming, probing and removing devices | Not confirmed yet |
 | Sensor readings, reading and writing attributes | Not confirmed yet |
 | Groups and scenes | Not confirmed yet |
