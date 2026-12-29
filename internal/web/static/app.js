@@ -455,6 +455,11 @@ document.addEventListener("click", (event) => {
 			const section = document.getElementById(used)?.closest("[data-section]");
 			if (section) setSection(section.dataset.section, true);
 		}
+		// So does the result of a button without a dialog.
+		if (!dialog && event.detail.successful && event.detail.requestConfig?.verb === "post") {
+			const section = event.detail.requestConfig.elt?.closest?.("[data-section]");
+			if (section) setSection(section.dataset.section, true);
+		}
 		release();
 		applied();
 	});

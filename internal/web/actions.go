@@ -98,7 +98,8 @@ func capitalize(text string) string { return strings.ToUpper(text[:1]) + text[1:
 
 // dialogKinds are the commands that are started from a dialog. Its error line
 // has the id "<kind>-error".
-var dialogKinds = []state.CommandKind{state.Name, state.Probe, state.Light, state.Remove, state.ReadAttribute, state.WriteAttribute}
+var dialogKinds = []state.CommandKind{state.Name, state.Probe, state.Light, state.Remove, state.ReadAttribute, state.WriteAttribute,
+	state.SetReporting, state.Bind, state.Unbind}
 
 // answerDevice answers with what the action was started from: a row of the
 // device list, the region of the device page, or a dialog.

@@ -10,7 +10,7 @@ can also remove devices.
 | Page | Content |
 |---|---|
 | Devices | Name of the bridge (its `DeviceName`, otherwise the topic), its host name and IP address with a link to the Tasmota web interface, all devices with their state, power switch or readings |
-| Device | Readings, power, brightness, color temperature, name, addresses, KNX group addresses, attributes, endpoints and clusters, probe, removal |
+| Device | Readings, power, brightness, color temperature, name, addresses, KNX group addresses, attributes, reporting, bindings, endpoints and clusters, probe, removal |
 | Groups | All groups with their devices, scenes and a power switch; new groups |
 | Group | Power, brightness and color temperature of all its devices, adding and removing devices, scenes |
 | Map | Which devices hear each other, how well, and the best connection of each to the bridge |
@@ -75,12 +75,28 @@ stores the type (`ZbLight`) and also uses it for its Hue and Alexa emulation.
 
 ### Attributes
 
-The page of a device lists all values it has reported. The sections "Attributes" and "Endpoints and clusters" are
-closed at first; the browser remembers which ones you open. "Read" asks for one attribute; the list offers those that
+The page of a device lists all values it has reported. The sections "Attributes", "Reporting", "Bindings" and
+"Endpoints and clusters" are closed at first; the browser remembers which ones you open. "Read" asks for one attribute; the list offers those that
 fit the clusters, others can be entered by number. If a device does not have the attribute, or sleeps, there is no
 answer. "Write" sends the value, then reads the attribute again: only the reported value counts. Numbers are entered
 in the unit in which they are reported, those of attributes without a name as raw values. The cluster Green Power
 (`0x0021`) is not available, because it contains security keys.
+
+### Reporting and bindings
+
+A device sends its values by itself if it has a reporting configuration for the attribute, and a binding that says to
+whom. The device keeps both. The bridge usually sets them up while pairing and on a probe (`SetOption110 0`). The page
+shows nothing until you press "Read", and forgets it with a restart of the program.
+
+- **Reporting** lists the attributes that fit the clusters of the device, or, while these are unknown, its reported
+  values. "Edit" sets the shortest and the longest time between two reports and the smallest change, or switches the
+  reports off. Afterwards the configuration is read again: it only counts if the device names the requested values. Some
+  devices limit them. A note says if the binding to the bridge is missing.
+- **Bindings** lists where the device sends its messages: to the bridge, a group or another device. With a binding
+  between a remote control and a lamp or a group, the remote control works directly, also without the bridge. Without a
+  binding to the bridge, the bridge does not notice changes made elsewhere, and the status sent to KNX is missing them too.
+- Not every device lists its bindings. A binding to a device that the bridge does not know cannot be removed here.
+- A battery device only answers while it is awake. Press its button right before.
 
 ### Groups and scenes
 

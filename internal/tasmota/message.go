@@ -53,6 +53,14 @@ type Message struct {
 	Neighbors *NeighborPart
 	// PermitJoin says whether new devices can join now (ZbState).
 	PermitJoin *bool
+	// Reporting are answers of devices about the reports they send by themselves.
+	Reporting []ReportingAnswer
+	// Bindings is a part of the binding table of a device (ZbBindState).
+	Bindings *BindingReport
+	// Bound is the answer of a device to ZbBind or ZbUnbind.
+	Bound *BindingAnswer
+	// Coordinator is the IEEE address of the bridge, if the message has it.
+	Coordinator string
 }
 
 // Network is where the bridge can be reached.
@@ -200,6 +208,13 @@ func (t Topics) Parse(topic string, payload []byte) (Message, error) {
 			message.Info, _ = parseDevices(raw, false)
 		case "ZbReceived":
 			message.Received, message.GroupAnswers = parseDevices(raw, true)
+			message.Reporting = parseReportings(raw)
+		case "ZbBindState":
+			message.Bindings = parseBindings(raw)
+		case "ZbBind", "ZbUnbind":
+			message.Bound = parseBindingAnswer(raw, name == "ZbUnbind")
+		case "ZbStatus0":
+			message.Coordinator = parseCoordinator(raw)
 		case "ZbResponse":
 			message.Response = parseResponse(raw)
 		case "ZbMap":
@@ -270,6 +285,9 @@ func parseState(raw json.RawMessage, message *Message) {
 	}
 	if report.ShortAddress != "" && report.IEEEAddress != "" {
 		message.Announced = &report
+	}
+	if upperHex(state.ShortAddr) == "0x0000" { // the bridge itself, after its start
+		message.Coordinator = report.IEEEAddress
 	}
 }
 

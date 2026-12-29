@@ -1,0 +1,248 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import (
+	"net/url"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+)
+
+templ reportingPanel(view DetailView) {
+	<section class="panel table-panel" aria-label="Reporting" data-section="reporting">
+		<div class="panel-heading">
+			@sectionToggle("reporting", "Reporting")
+			<div class="heading-actions">
+				@controlState(view.Device.CommandView, state.ReadReporting, true)
+				@controlState(view.Device.CommandView, state.SetReporting, true)
+				if len(view.Reporting) > 0 {
+					<button class="button secondary" type="button" id="read-reporting" hx-post={ string(appURL(ctx, view.Device.Path("reporting", "read"))) } hx-target="#live" hx-swap="outerHTML" disabled?={ view.Device.Locked }>Read</button>
+				}
+			</div>
+		</div>
+		<div class="section-body" id="reporting-body">
+			if len(view.Reporting) == 0 {
+				<p class="empty-hint">
+					if view.ClustersKnown {
+						This device has no values that can be set up here.
+					} else {
+						Nothing to set up yet. It needs the clusters of the device, which a probe reads, or a reported value.
+					}
+				</p>
+			} else {
+				<div class="table-scroll">
+					<table class="device-table reporting-table">
+						<thead>
+							<tr>
+								<th>ATTRIBUTE</th>
+								<th>INTERVAL</th>
+								<th class="col-change">SMALLEST CHANGE</th>
+								<th class="col-read">READ</th>
+								<th><span class="sr-only">Actions</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, row := range view.Reporting {
+								<tr>
+									<td>
+										<span class="device-name">{ row.Name }</span>
+										<span class="cell-sub">Endpoint { row.Endpoint }</span>
+									</td>
+									<td>
+										if row.Interval != "" {
+											{ row.Interval }
+											<span class="cell-sub phone-change">{ row.Change }</span>
+											if row.Unbound {
+												<span class="cell-sub warn">Not sent to the bridge: the binding is missing</span>
+											}
+										} else {
+											<span class="command-state">{ row.Text }</span>
+										}
+									</td>
+									<td class="col-change">{ row.Change }</td>
+									<td class="col-read">{ row.At }</td>
+									<td>
+										if row.Editable {
+											<div class="row-actions">
+												<button
+													class="button secondary"
+													type="button"
+													id={ row.ButtonID }
+													data-dialog="set-reporting-dialog"
+													hx-get={ string(appURL(ctx, view.Device.Path("reporting", "edit"))) + "?attribute=" + url.QueryEscape(row.Key) }
+													hx-target="#set-reporting-fields"
+													hx-swap="innerHTML"
+													hx-indicator="#set-reporting-fields"
+													aria-label={ "Edit reports of " + row.Name }
+													disabled?={ view.Device.Locked }
+												>Edit</button>
+											</div>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	</section>
+}
+
+templ bindingsPanel(view DetailView) {
+	<section class="panel table-panel" aria-label="Bindings" data-section="bindings">
+		<div class="panel-heading">
+			@sectionToggle("bindings", "Bindings")
+			<div class="heading-actions">
+				@controlState(view.Device.CommandView, state.ReadBindings, true)
+				@controlState(view.Device.CommandView, state.Bind, true)
+				@controlState(view.Device.CommandView, state.Unbind, true)
+				<button class="button secondary" type="button" id="read-bindings" hx-post={ string(appURL(ctx, view.Device.Path("bindings", "read"))) } hx-target="#live" hx-swap="outerHTML" disabled?={ view.Device.Locked }>Read</button>
+				<button
+					class="button secondary"
+					type="button"
+					id="bind"
+					data-dialog="bind-dialog"
+					hx-get={ string(appURL(ctx, view.Device.Path("bindings", "add"))) }
+					hx-target="#bind-fields"
+					hx-swap="innerHTML"
+					hx-indicator="#bind-fields"
+					disabled?={ view.Device.Locked }
+				>Add</button>
+			</div>
+		</div>
+		<div class="section-body" id="bindings-body">
+			if !view.Bindings.Read {
+				<p class="empty-hint">Not read yet. The device itself keeps its bindings.</p>
+			} else if view.Bindings.Unsupported {
+				<p class="empty-hint">This device does not list its bindings. New ones can be added, but they are not shown here.</p>
+			} else if len(view.Bindings.Rows) == 0 {
+				<p class="empty-hint">The device has no bindings, so it reports nothing by itself. Read { view.Bindings.At }.</p>
+			} else {
+				<div class="table-scroll">
+					<table class="device-table binding-table">
+						<thead>
+							<tr>
+								<th>CLUSTER</th>
+								<th>TARGET</th>
+								<th><span class="sr-only">Actions</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, row := range view.Bindings.Rows {
+								<tr>
+									<td>
+										<span class="device-name">{ row.Cluster }</span>
+										<span class="cell-sub">{ row.ClusterID } · Endpoint { row.Endpoint }</span>
+									</td>
+									<td>
+										if row.Path != "" {
+											<a class="device-name" id={ row.ButtonID + "-target" } href={ appURL(ctx, row.Path) }>{ row.Target }</a>
+										} else {
+											<span class="device-name">{ row.Target }</span>
+										}
+										<span class="cell-sub">{ row.TargetSub }</span>
+									</td>
+									<td>
+										if row.Item != "" {
+											<div class="row-actions">
+												<button class="button secondary" type="button" id={ row.ButtonID } data-dialog="unbind-dialog" data-item={ row.Item } data-label={ row.Label } aria-label={ "Remove binding " + row.Label } disabled?={ view.Device.Locked }>Remove</button>
+											</div>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<p class="table-note">Read { view.Bindings.At }.</p>
+			}
+		</div>
+	</section>
+}
+
+templ reportingDialogs(view DetailView) {
+	@dialog("set-reporting", "Reports", "/devices/"+view.ID+"/reporting", "Save", false) {
+		<div id="set-reporting-fields" class="fields"></div>
+	}
+	@dialog("bind", "Add binding", "/devices/"+view.ID+"/bindings", "Add", false) {
+		<div id="bind-fields" class="fields"></div>
+	}
+	@dialog("unbind", "Remove binding", "/devices/"+view.ID+"/bindings/remove", "Remove", true) {
+		<input type="hidden" name="binding" data-item/>
+		<p>The device removes the binding <strong data-label></strong>.</p>
+		<p class="hint">Without a binding to the bridge, the bridge gets no reports of this cluster and does not notice changes made elsewhere.</p>
+	}
+}
+
+// reportingFields are the fields for one attribute. Without reports the others
+// are hidden (app.css).
+templ reportingFields(form ReportingForm) {
+	<input type="hidden" name="attribute" value={ form.Key }/>
+	<p><strong>{ form.Name }</strong>, endpoint { form.Endpoint }</p>
+	<label class="field">
+		<span>The device reports by itself</span>
+		<select name="reports">
+			<option value="on" selected?={ !form.Off }>Yes</option>
+			<option value="off" selected?={ form.Off }>No</option>
+		</select>
+	</label>
+	<div class="report-fields">
+		<label class="field">
+			<span>Shortest time (s)</span>
+			<input type="text" name="min" inputmode="numeric" autocomplete="off" value={ form.Min }/>
+		</label>
+		<label class="field">
+			<span>Longest time (s)</span>
+			<input type="text" name="max" inputmode="numeric" autocomplete="off" value={ form.Max }/>
+		</label>
+		if form.Number {
+			<label class="field wide">
+				<span>
+					Smallest change
+					if form.Unit != "" {
+						({ form.Unit })
+					}
+				</span>
+				<input type="text" name="change" inputmode="decimal" autocomplete="off" value={ form.Change }/>
+			</label>
+		}
+	</div>
+	<p class="hint">
+		After a change, the device waits at least the shortest time. After the longest time it reports even without a change; 0 switches that off.
+		if form.Suggested {
+			The values are a suggestion, not the ones of the device.
+		}
+	</p>
+	<p class="hint">Frequent reports drain a battery and load the network. A battery device must be awake: press its button right before saving.</p>
+}
+
+templ choiceField(name, label string, choices []Choice) {
+	<label class="field">
+		<span>{ label }</span>
+		<select name={ name }>
+			for _, choice := range choices {
+				<optgroup label={ choice.Label }>
+					for _, option := range choice.Options {
+						<option value={ option.Value }>{ option.Label }</option>
+					}
+				</optgroup>
+			}
+		</select>
+	</label>
+}
+
+templ bindingFields(form BindingForm) {
+	if len(form.Sources) == 0 {
+		<p>No cluster of this device is known that can be bound. A probe asks the device for its clusters.</p>
+	} else {
+		@choiceField("source", "Cluster of this device", form.Sources)
+		@choiceField("target", "Target", form.Targets)
+		<p class="hint">With the bridge as target, the device can report its values. With a lamp or a group as target, a remote control works directly, also without the bridge.</p>
+		<p class="hint">A battery device must be awake: press its button right before adding.</p>
+		if !form.ClustersKnown {
+			<p class="hint">The clusters of the device are not known yet, so the list only has the usual ones.</p>
+		}
+	}
+}
