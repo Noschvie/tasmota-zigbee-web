@@ -3,7 +3,11 @@
 
 package web
 
-import "github.com/noschvie/tasmota-zigbee-web/internal/knx"
+import (
+	"strconv"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
+)
 
 templ knxPanel(device DeviceView, view KNXView) {
 	<section class="panel table-panel" aria-label="KNX">
@@ -46,6 +50,9 @@ templ knxPanel(device DeviceView, view KNXView) {
 								<td>
 									<span class="device-name">{ row.Label }</span>
 									<span class="cell-sub">{ row.Direction }</span>
+									if row.Label == "Switch" && view.OnBrightness != "" {
+										<span class="cell-sub">On sets { view.OnBrightness }</span>
+									}
 								</td>
 								<td>
 									<code>{ row.Address }</code>
@@ -92,6 +99,10 @@ templ knxFields(link knx.Link, dimmable bool) {
 	@knxField("switch", "Switch, from KNX (1.001)", link.Switch)
 	@knxField("switch-status", "Switch status, to KNX (1.001)", link.SwitchStatus)
 	if dimmable {
+		<label class="field">
+			<span>Brightness when switched on, in percent (optional)</span>
+			<input type="text" name="on-brightness" value={ onBrightness(link) } inputmode="numeric" maxlength="3" autocomplete="off"/>
+		</label>
 		@knxField("brightness", "Brightness in percent, from KNX (5.001)", link.Brightness)
 		@knxField("brightness-status", "Brightness status, to KNX (5.001)", link.BrightnessStatus)
 	}
@@ -103,4 +114,11 @@ templ knxField(name, label, value string) {
 		<span>{ label }</span>
 		<input type="text" name={ name } value={ value } maxlength="8" placeholder="1/2/3" autocomplete="off"/>
 	</label>
+}
+
+func onBrightness(link knx.Link) string {
+	if link.OnBrightness == 0 {
+		return ""
+	}
+	return strconv.Itoa(link.OnBrightness)
 }

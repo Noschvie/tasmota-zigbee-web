@@ -531,7 +531,8 @@ func (m *Module) received(t telegram) {
 		}
 		r.since = now
 		if r.on && r.percent == 0 {
-			r.percent = m.pending[id].percent // on after a brightness: the brightness turns it on
+			// On right after a brightness: the brightness turns it on.
+			r.percent = cmp.Or(m.pending[id].percent, link.OnBrightness)
 		}
 		m.pending[id] = r
 	}

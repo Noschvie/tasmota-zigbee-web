@@ -12,6 +12,7 @@ import (
 
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
 	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
 )
 
 type fakeKNX struct {
@@ -60,6 +61,21 @@ func TestKNX(t *testing.T) {
 	fields := get(handler, lampPath+"/knx").Body.String()
 	contains(t, fields, `value="1/1/1"`, `value="1/1/2"`)
 	lacks(t, fields, `name="brightness"`) // the lamp can only be switched
+
+	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Dimmer: ptr(120)})
+	form.Set("on-brightness", " 20 ")
+	if w := postFrom(handler, "live", lampPath+"/knx", form); w.Code != 202 || module.link.Link.OnBrightness != 20 {
+		t.Errorf("status %d, link %+v", w.Code, module.link.Link)
+	}
+	contains(t, get(handler, lampPath).Body.String(), "On sets 20 %")
+	contains(t, get(handler, lampPath+"/knx").Body.String(), `name="on-brightness" value="20"`)
+	for _, text := range []string{"0", "bright"} {
+		form.Set("on-brightness", text)
+		if w := postFrom(handler, "live", lampPath+"/knx", form); w.Code != 400 {
+			t.Errorf("%q: status %d", text, w.Code)
+		}
+	}
+	form.Del("on-brightness")
 
 	module.err = fmt.Errorf("%w: bad address", commands.ErrInvalid)
 	w = postFrom(handler, "live", lampPath+"/knx", form)
