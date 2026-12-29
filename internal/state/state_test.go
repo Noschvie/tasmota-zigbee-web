@@ -16,7 +16,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestIncompleteDeviceBecomesComplete(t *testing.T) {
 	var changes []string
-	s := New("bridge", func(c Change) { changes = append(changes, c.Devices...) })
+	s := New("bridge", nil, func(c Change) { changes = append(changes, c.Devices...) })
 	s.SetDeviceList([]tasmota.DeviceRef{{ShortAddress: "0xE1A7", Name: "Desk"}})
 	if d := s.Snapshot().Devices; len(d) != 1 || d[0].Complete() || d[0].ID != "0xE1A7" {
 		t.Fatalf("devices = %+v", d)
@@ -36,7 +36,7 @@ func TestIncompleteDeviceBecomesComplete(t *testing.T) {
 // A partial report keeps the other values, and an equal one is no change.
 func TestReportMerges(t *testing.T) {
 	changes := 0
-	s := New("bridge", func(Change) { changes++ })
+	s := New("bridge", nil, func(Change) { changes++ })
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee, Model: "DALI", Power: ptr(false), LinkQuality: ptr(80)})
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Power: ptr(true)})
 	first, _, _ := s.Device(ieee)
@@ -52,7 +52,7 @@ func TestReportMerges(t *testing.T) {
 
 func TestShortAddressChanges(t *testing.T) {
 	const other = "0x000D6F0000000001"
-	s := New("bridge", nil)
+	s := New("bridge", nil, nil)
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee, Name: "Desk"})
 	s.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: ieee})
 	if d := s.Snapshot().Devices; len(d) != 1 || d[0].ShortAddress != "0x0002" || d[0].Name != "Desk" {
@@ -66,7 +66,7 @@ func TestShortAddressChanges(t *testing.T) {
 }
 
 func TestListRemovesDevices(t *testing.T) {
-	s := New("bridge", nil)
+	s := New("bridge", nil, nil)
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee})
 	s.SetDeviceList([]tasmota.DeviceRef{})
 	if d := s.Snapshot().Devices; len(d) != 0 {
@@ -75,19 +75,47 @@ func TestListRemovesDevices(t *testing.T) {
 }
 
 func TestCommandStatus(t *testing.T) {
-	s := New("bridge", nil)
+	s := New("bridge", nil, nil)
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee})
-	if !s.BeginCommand(ieee) || s.BeginCommand(ieee) {
+	if !s.BeginCommand(ieee, Power) || s.BeginCommand(ieee, Power) {
 		t.Error("a busy device accepts a second command")
 	}
 	s.EndCommand(ieee, "no answer")
 	if d, _, _ := s.Device(ieee); d.Command.Phase != Failed || d.Command.Error != "no answer" {
 		t.Errorf("command = %+v", d.Command)
 	}
-	if !s.BeginCommand(ieee) {
+	if !s.BeginCommand(ieee, Power) {
 		t.Error("no new command after a failure")
 	}
-	if s.BeginCommand("0x0000000000000001") {
+	if s.BeginCommand("0x0000000000000001", Power) {
 		t.Error("command for an unknown device")
+	}
+}
+
+// Clusters belong to the IEEE address, so they survive a new short address
+// and the removal of the device.
+func TestClustersFollowTheIEEEAddress(t *testing.T) {
+	s := New("bridge", nil, nil)
+	report := tasmota.ClusterReport{ShortAddress: "0xE1A7", Endpoint: 15, Input: []string{"0x0006"}}
+	if s.SetClusters(report) {
+		t.Error("clusters of an unknown device stored")
+	}
+	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee, Endpoints: []int{242, 15}})
+	before, _, _ := s.Device(ieee)
+	if !s.SetClusters(report) {
+		t.Fatal("clusters not stored")
+	}
+	if len(before.Endpoints) != 2 || before.Endpoints[0].ID != 15 || before.Endpoints[0].Clusters != nil {
+		t.Errorf("copy changed: %+v", before.Endpoints)
+	}
+	s.SetDeviceList([]tasmota.DeviceRef{})
+	s.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: ieee})
+	if d, _, _ := s.Device(ieee); len(d.Endpoints) != 1 || d.Endpoints[0].Clusters == nil || d.Endpoints[0].Clusters.Input[0] != "0x0006" {
+		t.Errorf("endpoints = %+v", d.Endpoints)
+	}
+	table := s.Clusters()
+	delete(table[ieee], 15)
+	if len(s.Clusters()[ieee]) != 1 {
+		t.Error("Clusters does not return a copy")
 	}
 }

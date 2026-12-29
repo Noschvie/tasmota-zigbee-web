@@ -7,9 +7,11 @@ package state
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
 )
@@ -36,6 +38,18 @@ type Bridge struct {
 	Problem string
 	// Options are Tasmota options that are on and not supported ("SetOption83").
 	Options []string
+	Pairing Pairing
+}
+
+// Pairing says whether new devices can join.
+type Pairing struct {
+	Open bool
+	// Until is when the bridge closes the network by itself.
+	Until time.Time
+	// Found are the ids of the devices that joined or came back since the
+	// network was opened last.
+	Found   []string
+	Command CommandStatus
 }
 
 // Controllable reports whether commands can be sent.
@@ -52,10 +66,49 @@ const (
 	Failed
 )
 
-// CommandStatus is the last command for a device.
+// CommandKind is what a command changes.
+type CommandKind string
+
+const (
+	Power   CommandKind = "power"
+	Dimmer  CommandKind = "dimmer"
+	CT      CommandKind = "color-temperature"
+	Name    CommandKind = "name"
+	Refresh CommandKind = "refresh"
+	Probe   CommandKind = "probe"
+	Join    CommandKind = "pairing"
+)
+
+// CommandStatus is the last command for a device or for pairing.
 type CommandStatus struct {
+	Kind  CommandKind
 	Phase CommandPhase
 	Error string
+}
+
+// Clusters are the clusters of an endpoint ("0x0006").
+type Clusters struct {
+	Input  []string `json:"input"`
+	Output []string `json:"output"`
+}
+
+// Endpoint is one endpoint of a device. Clusters is nil until a probe or the
+// pairing has reported them. Never change it, it is shared between copies.
+type Endpoint struct {
+	ID       int
+	Clusters *Clusters
+}
+
+// ClusterTable holds the clusters by IEEE address and endpoint. The bridge
+// does not keep them, so they are stored in a file.
+type ClusterTable map[string]map[int]Clusters
+
+func (t ClusterTable) clone() ClusterTable {
+	copied := ClusterTable{}
+	for ieee, endpoints := range t {
+		copied[ieee] = maps.Clone(endpoints)
+	}
+	return copied
 }
 
 // Device is the last reported state of a device. Nil means not reported.
@@ -68,7 +121,10 @@ type Device struct {
 	Name         string
 	Model        string
 	Manufacturer string
+	Endpoints    []Endpoint // sorted by ID
 	Power        *bool
+	Dimmer       *int // 0 to 254
+	CT           *int // mired
 	LinkQuality  *int
 	Reachable    *bool
 	Command      CommandStatus
@@ -89,6 +145,7 @@ type Snapshot struct {
 // Change says what is different after an update.
 type Change struct {
 	Bridge  bool
+	Pairing bool
 	Devices []string // ids of changed, new and removed devices
 }
 
@@ -99,16 +156,18 @@ type Store struct {
 	mu       sync.Mutex
 	bridge   Bridge
 	devices  map[string]*Device // by ID
+	clusters ClusterTable
 	revision uint64
 }
 
-// New returns an empty state. notify is called after every change, without
-// locks held; nil is allowed.
-func New(bridgeName string, notify func(Change)) *Store {
+// New returns a state without devices. clusters are the known ones from the
+// last run. notify is called after every change, without locks held; nil is
+// allowed.
+func New(bridgeName string, clusters ClusterTable, notify func(Change)) *Store {
 	if notify == nil {
 		notify = func(Change) {}
 	}
-	return &Store{notify: notify, bridge: Bridge{Name: bridgeName}, devices: map[string]*Device{}}
+	return &Store{notify: notify, bridge: Bridge{Name: bridgeName}, devices: map[string]*Device{}, clusters: clusters.clone()}
 }
 
 // Snapshot returns a copy of the state.
@@ -148,6 +207,7 @@ func (s *Store) Bridge() Bridge {
 func (s *Store) copyBridge() Bridge {
 	bridge := s.bridge
 	bridge.Options = slices.Clone(bridge.Options)
+	bridge.Pairing.Found = slices.Clone(bridge.Pairing.Found)
 	return bridge
 }
 
@@ -239,7 +299,10 @@ func (s *Store) Report(report tasmota.DeviceReport) (complete bool) {
 	device.Name = cmp.Or(report.Name, device.Name)
 	device.Model = cmp.Or(report.Model, device.Model)
 	device.Manufacturer = cmp.Or(report.Manufacturer, device.Manufacturer)
+	device.Endpoints = s.endpoints(device, report.Endpoints)
 	merge(&device.Power, report.Power)
+	merge(&device.Dimmer, report.Dimmer)
+	merge(&device.CT, report.CT)
 	merge(&device.LinkQuality, report.LinkQuality)
 	merge(&device.Reachable, report.Reachable)
 	if before.Revision == 0 || !sameDevice(before, *device) {
@@ -250,6 +313,94 @@ func (s *Store) Report(report tasmota.DeviceReport) (complete bool) {
 	s.mu.Unlock()
 	s.changed(changed)
 	return complete
+}
+
+// endpoints returns the known endpoints of a device and the reported ones,
+// with their clusters.
+func (s *Store) endpoints(device *Device, reported []int) []Endpoint {
+	clusters := s.clusters[device.IEEEAddress]
+	ids := slices.Concat(reported, slices.Collect(maps.Keys(clusters)))
+	for _, endpoint := range device.Endpoints {
+		ids = append(ids, endpoint.ID)
+	}
+	slices.Sort(ids)
+	var endpoints []Endpoint
+	for _, id := range slices.Compact(ids) {
+		endpoint := Endpoint{ID: id}
+		if known, ok := clusters[id]; ok {
+			endpoint.Clusters = &known
+		}
+		endpoints = append(endpoints, endpoint)
+	}
+	return endpoints
+}
+
+// SetClusters stores the clusters of an endpoint. It returns false if the
+// IEEE address of the device is not known: clusters are stored by it.
+func (s *Store) SetClusters(report tasmota.ClusterReport) bool {
+	s.mu.Lock()
+	device := s.byShort(report.ShortAddress)
+	if device == nil || !device.Complete() {
+		s.mu.Unlock()
+		return false
+	}
+	if s.clusters[device.ID] == nil {
+		s.clusters[device.ID] = map[int]Clusters{}
+	}
+	s.clusters[device.ID][report.Endpoint] = Clusters{Input: slices.Clone(report.Input), Output: slices.Clone(report.Output)}
+	before := *device
+	device.Endpoints = s.endpoints(device, nil)
+	var changed []string
+	if !sameDevice(before, *device) {
+		s.touch(device)
+		changed = append(changed, device.ID)
+	}
+	s.mu.Unlock()
+	s.changed(changed)
+	return true
+}
+
+// Clusters returns a copy of all known clusters.
+func (s *Store) Clusters() ClusterTable {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clusters.clone()
+}
+
+// Rename applies a name stored by the bridge.
+func (s *Store) Rename(ref tasmota.DeviceRef) {
+	s.mu.Lock()
+	var changed []string
+	if device := s.byShort(ref.ShortAddress); device != nil && device.Name != ref.Name {
+		device.Name = ref.Name
+		s.touch(device)
+		changed = append(changed, device.ID)
+	}
+	s.mu.Unlock()
+	s.changed(changed)
+}
+
+// UpdatePairing changes the pairing state.
+func (s *Store) UpdatePairing(change func(*Pairing)) {
+	s.mu.Lock()
+	change(&s.bridge.Pairing)
+	s.mu.Unlock()
+	s.notify(Change{Pairing: true})
+}
+
+// BeginPairingCommand marks pairing as busy; false if it is already.
+func (s *Store) BeginPairingCommand() (ok bool) {
+	s.UpdatePairing(func(p *Pairing) {
+		if ok = p.Command.Phase != Running; ok {
+			p.Command = CommandStatus{Kind: Join, Phase: Running}
+		}
+	})
+	return ok
+}
+
+// EndPairingCommand records the result of the command; "" means success.
+func (s *Store) EndPairingCommand(problem string) {
+	s.UpdatePairing(func(p *Pairing) { p.Command = finished(Join, problem) })
 }
 
 // find returns the device of a report. The IEEE address decides; the short
@@ -286,7 +437,15 @@ func merge[T any](target **T, value *T) {
 func sameDevice(a, b Device) bool {
 	return a.ID == b.ID && a.ShortAddress == b.ShortAddress && a.IEEEAddress == b.IEEEAddress && a.Name == b.Name &&
 		a.Model == b.Model && a.Manufacturer == b.Manufacturer && sameValue(a.Power, b.Power) &&
+		sameValue(a.Dimmer, b.Dimmer) && sameValue(a.CT, b.CT) && slices.EqualFunc(a.Endpoints, b.Endpoints, sameEndpoint) &&
 		sameValue(a.LinkQuality, b.LinkQuality) && sameValue(a.Reachable, b.Reachable)
+}
+
+func sameEndpoint(a, b Endpoint) bool {
+	if a.ID != b.ID || (a.Clusters == nil) != (b.Clusters == nil) {
+		return false
+	}
+	return a.Clusters == nil || slices.Equal(a.Clusters.Input, b.Clusters.Input) && slices.Equal(a.Clusters.Output, b.Clusters.Output)
 }
 
 func sameValue[T comparable](a, b *T) bool {
@@ -294,14 +453,14 @@ func sameValue[T comparable](a, b *T) bool {
 }
 
 // BeginCommand marks a device as busy; false if it is unknown or already busy.
-func (s *Store) BeginCommand(id string) bool {
+func (s *Store) BeginCommand(id string, kind CommandKind) bool {
 	s.mu.Lock()
 	device, ok := s.devices[id]
 	if !ok || device.Command.Phase == Running {
 		s.mu.Unlock()
 		return false
 	}
-	device.Command = CommandStatus{Phase: Running}
+	device.Command = CommandStatus{Kind: kind, Phase: Running}
 	s.touch(device)
 	s.mu.Unlock()
 	s.changed([]string{id})
@@ -313,16 +472,20 @@ func (s *Store) EndCommand(id, problem string) {
 	s.mu.Lock()
 	device, ok := s.devices[id]
 	if ok {
-		device.Command = CommandStatus{}
-		if problem != "" {
-			device.Command = CommandStatus{Phase: Failed, Error: problem}
-		}
+		device.Command = finished(device.Command.Kind, problem)
 		s.touch(device)
 	}
 	s.mu.Unlock()
 	if ok {
 		s.changed([]string{id})
 	}
+}
+
+func finished(kind CommandKind, problem string) CommandStatus {
+	if problem == "" {
+		return CommandStatus{Kind: kind}
+	}
+	return CommandStatus{Kind: kind, Phase: Failed, Error: problem}
 }
 
 func (s *Store) changed(ids []string) {

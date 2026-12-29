@@ -21,6 +21,7 @@ import (
 	// The distroless image has no time zone database; embed it so TZ works.
 	_ "time/tzdata"
 
+	"github.com/noschvie/tasmota-zigbee-web/internal/clusters"
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
 	"github.com/noschvie/tasmota-zigbee-web/internal/config"
 	"github.com/noschvie/tasmota-zigbee-web/internal/live"
@@ -72,7 +73,17 @@ func run() error {
 	defer stop()
 
 	hub := live.NewHub()
-	store := state.New(cfg.Topics.Name(), hub.Publish)
+	// The devices can be controlled without the file, so problems with it only
+	// cost the clusters after a restart.
+	file, err := clusters.Open(cfg.DataDir)
+	if err != nil {
+		logger.Warn("clusters are lost with the next restart: check DATA_DIR and its owner", "dataDir", cfg.DataDir, "error", err.Error())
+	}
+	known, err := file.Load()
+	if err != nil {
+		logger.Error("the cluster file could not be read; probe the devices again", "error", err.Error())
+	}
+	store := state.New(cfg.Topics.Name(), known, hub.Publish)
 	var service *commands.Service
 	client := mqtt.New(cfg.MQTT, logger.With("component", "mqtt"), func(s mqtt.State) {
 		problem := s.Error
@@ -81,7 +92,7 @@ func run() error {
 		}
 		service.ConnectionChanged(s.Phase == mqtt.Connected, problem)
 	})
-	service = commands.New(cfg.Topics, store, client.Publish, commands.Timeouts{}, logger.With("component", "commands"))
+	service = commands.New(cfg.Topics, store, client.Publish, file.Save, commands.Timeouts{}, logger.With("component", "commands"))
 
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,

@@ -30,28 +30,44 @@ type fixture struct {
 	*Service
 	store  *state.Store
 	bridge *simbridge.Bridge
+	saved  *atomic.Pointer[state.ClusterTable]
 }
 
 // start connects a service to a simulated bridge over a real MQTT connection.
 func start(t *testing.T) fixture {
 	t.Helper()
-	off := 0
+	return startWith(t, nil, nil)
+}
+
+// startWith does the same with the clusters of an earlier run and a change to
+// the bridge before the service connects.
+func startWith(t *testing.T, known state.ClusterTable, prepare func(*simbridge.Bridge, *Timeouts)) fixture {
+	t.Helper()
+	off, level, ct := 0, 120, 250
 	bridge, err := simbridge.Start("127.0.0.1:0", "bridge", "", "",
-		simbridge.Device{Short: "0xE1A7", IEEE: lamp, Name: "Lamp", Model: "DALI", Power: &off, LinkQuality: 80},
+		simbridge.Device{Short: "0xE1A7", IEEE: lamp, Name: "Lamp", Model: "DALI", Power: &off, Dimmer: &level, CT: &ct, LinkQuality: 80,
+			Endpoints: []simbridge.Endpoint{{ID: 15, Input: []string{"0x0006", "0x0008"}, Output: []string{"0x0019"}}, {ID: 242}}},
 		simbridge.Device{Short: "0x0002", IEEE: quiet, Name: "Quiet", Silent: true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	timeouts := Timeouts{Query: 2 * time.Second, Send: 300 * time.Millisecond, Probe: 300 * time.Millisecond, Join: 300 * time.Millisecond,
+		Readback: 20 * time.Millisecond, Window: 400 * time.Millisecond, Retry: 50 * time.Millisecond}
+	if prepare != nil {
+		prepare(bridge, &timeouts)
 	}
 	topics, err := tasmota.NewTopics("bridge", tasmota.DefaultFullTopic, tasmota.DefaultPrefixes)
 	if err != nil {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	store := state.New("bridge", nil)
+	saved := new(atomic.Pointer[state.ClusterTable])
+	store := state.New("bridge", known, nil)
 	var service *Service
 	client := mqtt.New(config.MQTTConfig{Broker: &url.URL{Scheme: "mqtt", Host: bridge.Address()}, ClientID: "test"}, logger,
 		func(s mqtt.State) { service.ConnectionChanged(s.Phase == mqtt.Connected, s.Error+s.SubscribeError) })
-	service = New(topics, store, client.Publish, Timeouts{Query: 2 * time.Second, Send: 300 * time.Millisecond, Retry: 50 * time.Millisecond}, logger)
+	service = New(topics, store, client.Publish, func(table state.ClusterTable) error { saved.Store(&table); return nil },
+		timeouts, logger)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{}, 2)
@@ -59,7 +75,7 @@ func start(t *testing.T) fixture {
 	go func() { _ = client.Run(ctx, topics.Subscriptions(), service.HandleMessage); done <- struct{}{} }()
 	t.Cleanup(func() { cancel(); <-done; <-done })
 
-	f := fixture{service, store, bridge}
+	f := fixture{service, store, bridge, saved}
 	f.eventually(t, "devices with details", func() bool {
 		d, b, _ := store.Device(lamp)
 		q, _, _ := store.Device(quiet)
@@ -206,12 +222,12 @@ func TestOneCommandAtATime(t *testing.T) {
 			q.handle(tasmota.Message{})
 		}()
 		return nil
-	}, slog.New(slog.DiscardHandler))
+	}, time.Second, slog.New(slog.DiscardHandler))
 	go q.run(t.Context())
 	var results []<-chan error
 	for range 5 {
-		result, err := q.add(&job{timeout: time.Second, prepare: func() (tasmota.Command, matcher, error) {
-			return tasmota.ListDevices(), func(tasmota.Message) (bool, error) { return true, nil }, nil
+		result, err := q.add(&job{timeout: time.Second, prepare: func() (request, error) {
+			return request{command: tasmota.ListDevices(), match: func(tasmota.Message) (bool, error) { return true, nil }}, nil
 		}})
 		if err != nil {
 			t.Fatal(err)

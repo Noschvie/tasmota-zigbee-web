@@ -21,10 +21,13 @@ func main() {
 	if len(os.Args) > 1 {
 		address = os.Args[1]
 	}
-	off := 0
+	off, level, ct := 0, 120, 250
+	lamp := []simbridge.Endpoint{
+		{ID: 15, Input: []string{"0x0000", "0x0003", "0x0004", "0x0005", "0x0006", "0x0008", "0x0300"}, Output: []string{"0x0019"}},
+		{ID: 242}}
 	bridge, err := simbridge.Start(address, "tasmota_sim", "", "",
 		simbridge.Device{Short: "0xE1A7", IEEE: "0x000D6F00AABBCCDD", Name: "Desk lamp", Model: "Zigbee 3.0 DALI CONV LI",
-			Manufacturer: "Osram Sylvania", Power: &off, LinkQuality: 80},
+			Manufacturer: "Osram Sylvania", Power: &off, Dimmer: &level, CT: &ct, Endpoints: lamp, LinkQuality: 80},
 		simbridge.Device{Short: "0x4C21", IEEE: "0x000D6F00AABBCC02", Model: "Plug", Manufacturer: "Example", LinkQuality: 41},
 		simbridge.Device{Short: "0x90B3", IEEE: "0x000D6F00AABBCC03", Name: "Unplugged lamp", Model: "Bulb",
 			Manufacturer: "Example", LinkQuality: 12, Silent: true})

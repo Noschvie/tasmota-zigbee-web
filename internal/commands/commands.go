@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,15 +27,24 @@ type Publisher func(ctx context.Context, topic, payload string) error
 type Timeouts struct {
 	Query time.Duration // answered by the bridge itself, default 3s
 	Send  time.Duration // answered by the device, default 7s
-	Retry time.Duration // pause before the devices are read again, default 10s
+	Probe time.Duration // answered by every endpoint of the device, default 20s
+	Join  time.Duration // opening and closing the network, default 5s
+	// Readback is the pause before the value is read, if the bridge does not
+	// do that by itself, default 1s.
+	Readback time.Duration
+	// Window is how long the bridge accepts new devices, default 60s.
+	Window time.Duration
+	Retry  time.Duration // pause before the devices are read again, default 10s
 }
 
 // askAgainAfter limits how often the bridge is asked for a device whose IEEE
 // address it does not report.
 const askAgainAfter = time.Minute
 
-// Errors of Power.
+// Errors of the actions.
 var (
+	// ErrInvalid is wrapped by errors that explain what is wrong with a value.
+	ErrInvalid       = errors.New("invalid value")
 	ErrUnknownDevice = errors.New("unknown device")
 	ErrIncomplete    = errors.New("the IEEE address of the device is not known yet")
 	ErrUnavailable   = errors.New("the bridge is not available")
@@ -49,23 +59,33 @@ type Service struct {
 	logger   *slog.Logger
 	queue    *queue
 	wake     chan struct{}
+	// save stores the clusters, unsaved says that they have changed.
+	save    func(state.ClusterTable) error
+	unsaved chan struct{}
 
 	mu     sync.Mutex
 	reload bool // read options, device list and all devices
+	// noReadback is true if the bridge does not ask devices for new values.
+	noReadback bool
 	// wanted are the short addresses of devices to ask for, asked when that
 	// was done last.
 	wanted map[string]bool
 	asked  map[string]time.Time
 }
 
-// New returns the service of one bridge; call Run to start it.
-func New(topics tasmota.Topics, store *state.Store, publish Publisher, timeouts Timeouts, logger *slog.Logger) *Service {
+// New returns the service of one bridge; call Run to start it. save stores the
+// clusters whenever a device has reported them.
+func New(topics tasmota.Topics, store *state.Store, publish Publisher, save func(state.ClusterTable) error, timeouts Timeouts, logger *slog.Logger) *Service {
 	for _, t := range []struct {
 		value    *time.Duration
 		fallback time.Duration
 	}{
 		{&timeouts.Query, 3 * time.Second},
 		{&timeouts.Send, 7 * time.Second},
+		{&timeouts.Probe, 20 * time.Second},
+		{&timeouts.Join, 5 * time.Second},
+		{&timeouts.Readback, time.Second},
+		{&timeouts.Window, tasmota.PermitJoinDuration},
 		{&timeouts.Retry, 10 * time.Second},
 	} {
 		if *t.value <= 0 {
@@ -74,7 +94,8 @@ func New(topics tasmota.Topics, store *state.Store, publish Publisher, timeouts 
 	}
 	return &Service{
 		topics: topics, store: store, timeouts: timeouts, logger: logger,
-		queue: newQueue(topics, publish, logger), wake: make(chan struct{}, 1),
+		queue: newQueue(topics, publish, timeouts.Readback, logger), wake: make(chan struct{}, 1),
+		save: save, unsaved: make(chan struct{}, 1),
 		wanted: map[string]bool{}, asked: map[string]time.Time{},
 	}
 }
@@ -105,11 +126,15 @@ func (s *Service) HandleMessage(topic string, payload []byte, retained bool) {
 	switch message.LWT {
 	case "Online":
 		s.queue.interrupt() // the bridge may have restarted
+		if !retained {
+			s.pairingClosed() // a restart closes the network
+		}
 		s.store.UpdateBridge(func(b *state.Bridge) { b.Presence, b.Ready, b.Problem = state.Online, false, "" })
 		s.requestReload()
 		return
 	case "Offline":
 		s.queue.interrupt()
+		s.pairingClosed()
 		s.store.UpdateBridge(func(b *state.Bridge) { b.Presence, b.Ready, b.Problem = state.Offline, false, "" })
 		return
 	}
@@ -133,16 +158,57 @@ func (s *Service) HandleMessage(topic string, payload []byte, retained bool) {
 	if message.Announced != nil {
 		s.store.Report(*message.Announced)
 		s.want(message.Announced.ShortAddress, true)
+		if id := message.Announced.IEEEAddress; s.store.Bridge().Pairing.Open {
+			s.store.UpdatePairing(func(p *state.Pairing) {
+				if !slices.Contains(p.Found, id) {
+					p.Found = append(p.Found, id)
+				}
+			})
+		}
+	}
+	if message.Clusters != nil {
+		if s.store.SetClusters(*message.Clusters) {
+			signal(s.unsaved)
+		} else {
+			s.want(message.Clusters.ShortAddress, false)
+		}
+	}
+	if message.Renamed != nil {
+		s.store.Rename(*message.Renamed)
+	}
+	if message.PermitJoin != nil {
+		if *message.PermitJoin {
+			s.pairingOpened()
+		} else {
+			s.pairingClosed()
+		}
 	}
 	// Last, so that a finished command and the new value appear together.
 	s.queue.handle(message)
+}
+
+func (s *Service) pairingOpened() {
+	until := time.Now().Add(s.timeouts.Window)
+	s.store.UpdatePairing(func(p *state.Pairing) { p.Open, p.Until, p.Found = true, until, nil })
+	// The bridge reports the end, but the message can get lost.
+	time.AfterFunc(s.timeouts.Window, func() {
+		if pairing := s.store.Bridge().Pairing; pairing.Open && pairing.Until.Equal(until) {
+			s.pairingClosed()
+		}
+	})
+}
+
+func (s *Service) pairingClosed() {
+	if s.store.Bridge().Pairing.Open {
+		s.store.UpdatePairing(func(p *state.Pairing) { p.Open, p.Until = false, time.Time{} })
+	}
 }
 
 func (s *Service) requestReload() {
 	s.mu.Lock()
 	s.reload = true
 	s.mu.Unlock()
-	s.signal()
+	signal(s.wake)
 }
 
 // want asks the bridge for a device in the background.
@@ -153,24 +219,22 @@ func (s *Service) want(short string, always bool) {
 		s.asked[short] = time.Now()
 	}
 	s.mu.Unlock()
-	s.signal()
+	signal(s.wake)
 }
 
-func (s *Service) signal() {
+func signal(wake chan<- struct{}) {
 	select {
-	case s.wake <- struct{}{}:
+	case wake <- struct{}{}:
 	default:
 	}
 }
 
 // Run sends the commands and reads the devices until ctx ends.
 func (s *Service) Run(ctx context.Context) {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		s.queue.run(ctx)
-	}()
-	defer func() { <-done }()
+	var background sync.WaitGroup
+	defer background.Wait()
+	background.Go(func() { s.queue.run(ctx) })
+	background.Go(func() { s.saveClusters(ctx) })
 
 	for {
 		var retry <-chan time.Time
@@ -182,6 +246,25 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-s.wake:
 		case <-retry:
+		}
+	}
+}
+
+// saveClusters stores the clusters after every change until ctx ends.
+func (s *Service) saveClusters(ctx context.Context) {
+	for last := false; !last; {
+		select {
+		case <-s.unsaved:
+		case <-ctx.Done():
+			select { // a change right before the end
+			case <-s.unsaved:
+				last = true
+			default:
+				return
+			}
+		}
+		if err := s.save(s.store.Clusters()); err != nil {
+			s.logger.Error("the clusters could not be saved", "error", err.Error())
 		}
 	}
 }
@@ -215,14 +298,7 @@ func (s *Service) readDevices(ctx context.Context) error {
 	s.mu.Unlock()
 	for short := range wanted {
 		// Not fatal: the device stays in the list without details.
-		_ = s.do(ctx, tasmota.DeviceInfo(short), func(m tasmota.Message) (bool, error) {
-			for _, report := range m.Info {
-				if report.ShortAddress == short {
-					return true, nil
-				}
-			}
-			return false, rejected(m, "ZbInfo")
-		})
+		_ = s.do(ctx, tasmota.DeviceInfo(short), matchInfo(short))
 	}
 	return nil
 }
@@ -248,7 +324,21 @@ func (s *Service) readBridge(ctx context.Context) error {
 	}
 	s.store.UpdateBridge(func(b *state.Bridge) { b.Options = unsupported })
 
-	err := s.do(ctx, tasmota.ListDevices(), func(m tasmota.Message) (bool, error) {
+	option := tasmota.NoReadback()
+	err := s.do(ctx, option, func(m tasmota.Message) (bool, error) {
+		answer, ok := m.Results[option.Name]
+		if ok {
+			s.mu.Lock()
+			s.noReadback = tasmota.OptionOn(answer)
+			s.mu.Unlock()
+		}
+		return ok || m.UnknownCommand(), nil
+	})
+	if err != nil {
+		return err
+	}
+
+	err = s.do(ctx, tasmota.ListDevices(), func(m tasmota.Message) (bool, error) {
 		return m.DeviceList != nil, rejected(m, "ZbStatus1")
 	})
 	if err != nil {
@@ -263,6 +353,17 @@ func (s *Service) readBridge(ctx context.Context) error {
 	s.logger.Info("bridge ready", "bridge", s.topics.Name(), "devices", len(devices))
 	s.store.UpdateBridge(func(b *state.Bridge) { b.Ready, b.Problem = b.Presence == state.Online, "" })
 	return nil
+}
+
+func matchInfo(short string) matcher {
+	return func(m tasmota.Message) (bool, error) {
+		for _, report := range m.Info {
+			if report.ShortAddress == short {
+				return true, nil
+			}
+		}
+		return false, rejected(m, "ZbInfo")
+	}
 }
 
 // rejected is the error of a command that was answered with a text other than
@@ -287,8 +388,9 @@ func bridgeProblem(err error) string {
 // do runs a query and waits for its result.
 func (s *Service) do(ctx context.Context, command tasmota.Command, match matcher) error {
 	result, err := s.queue.add(&job{
-		prepare: func() (tasmota.Command, matcher, error) { return command, match, nil },
-		timeout: s.timeouts.Query,
+		prepare:    func() (request, error) { return request{command: command, match: match}, nil },
+		timeout:    s.timeouts.Query,
+		background: true,
 	})
 	if err != nil {
 		return err
@@ -299,47 +401,6 @@ func (s *Service) do(ctx context.Context, command tasmota.Command, match matcher
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-// Power switches a device. It returns once the command is queued; the state
-// of the device shows the progress and the result.
-func (s *Service) Power(id string, power tasmota.Power) error {
-	device, bridge, ok := s.store.Device(id)
-	switch {
-	case !ok:
-		return ErrUnknownDevice
-	case !device.Complete():
-		return ErrIncomplete
-	case !bridge.Controllable():
-		return ErrUnavailable
-	case !s.store.BeginCommand(id):
-		return ErrBusy
-	}
-
-	result, err := s.queue.add(&job{timeout: s.timeouts.Send, prepare: func() (tasmota.Command, matcher, error) {
-		device, _, ok := s.store.Device(id)
-		if !ok {
-			return tasmota.Command{}, nil, ErrUnknownDevice
-		}
-		short := device.ShortAddress
-		return tasmota.SendPower(short, power), func(m tasmota.Message) (bool, error) {
-			// "Done" only means that the bridge has accepted the command; the
-			// value reported by the device decides.
-			for _, report := range m.Received {
-				if report.ShortAddress == short && report.Power != nil &&
-					(power == tasmota.PowerToggle || *report.Power == (power == tasmota.PowerOn)) {
-					return true, nil
-				}
-			}
-			return false, rejected(m, "ZbSend")
-		}, nil
-	}})
-	if err != nil {
-		s.store.EndCommand(id, sentence(err))
-		return err
-	}
-	go func() { s.store.EndCommand(id, deviceProblem(<-result)) }()
-	return nil
 }
 
 func deviceProblem(err error) string {

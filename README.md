@@ -3,16 +3,17 @@
 Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee Bridge Pro. It needs neither
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
-**Status: phase 1.** The page lists the devices, follows their state live and switches them on and off. Sign-in with
-Keycloak, dimmer, color temperature, renaming and pairing follow. Until the sign-in exists, run it **only in a trusted
-network**.
+**Status: phase 2.** The page lists the devices, follows their state live and switches them on and off. The program can
+also set brightness and color temperature, rename, probe and pair devices, but the pages for that follow, as does the
+sign-in with Keycloak. Until the sign-in exists, run it **only in a trusted network**.
 
 ## Start
 
 1. Create a dedicated MQTT user, e.g. `mosquitto_passwd <password file> tasmota-zigbee-web`, and reload Mosquitto. Its
    listener stays as it is.
 2. `cp .env.example .env`, then set `MQTT_BROKER`, `MQTT_PASSWORD` and `TASMOTA_TOPIC`.
-3. `docker compose up -d --build`, then open `http://<host>:8092/`.
+3. `mkdir -p volumes/data`, owned by UID 1000, or set `USER_ID` and `GROUP_ID`.
+4. `docker compose up -d --build`, then open `http://<host>:8092/`.
 
 If Mosquitto runs in a container, both need a common Docker network (see the end of `docker-compose.yml`).
 
@@ -27,6 +28,7 @@ If Mosquitto runs in a container, both need a common Docker network (see the end
 | `TASMOTA_TOPIC` | – | Required. Topic of the bridge |
 | `TASMOTA_FULL_TOPIC` | `%prefix%/%topic%/` | `FullTopic` of the bridge |
 | `TASMOTA_PREFIXES` | `cmnd,stat,tele` | `Prefix1` to `Prefix3` of the bridge |
+| `DATA_DIR` | `/data` | Directory for `clusters.json`; must be writable |
 | `HTTP_ADDR` | `:8090` | Listen address |
 | `BASE_PATH` | – | Path prefix behind a reverse proxy, e.g. `/zigbee` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -44,6 +46,9 @@ A command counts as successful when the device reports the new value, not when t
 buttons are locked, and they always show the last reported value. Without a report within 7 seconds the page says that
 the device did not answer. Commands are sent one at a time and never later, after a reconnect.
 
+The bridge reports the clusters of a device only while pairing and on a probe. They are kept in `clusters.json` in
+`DATA_DIR`. A probe never runs by itself: with `SetOption110 0`, the default, it also sets up bindings and reporting.
+
 ## Development
 
 ```sh
@@ -52,7 +57,7 @@ go generate ./...          # after changes to *.templ
 
 # without hardware: MQTT broker with a simulated bridge
 go run ./e2e/simbridge 127.0.0.1:1883
-AUTH_DISABLED=true MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim go run ./cmd/tasmota-zigbee-web
+AUTH_DISABLED=true DATA_DIR=/tmp MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim go run ./cmd/tasmota-zigbee-web
 ```
 
 | Package | Task |
@@ -61,6 +66,7 @@ AUTH_DISABLED=true MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim go run ./cmd/
 | `internal/mqtt` | Connection to the broker |
 | `internal/state` | Last reported state of bridge and devices |
 | `internal/commands` | Queue, answers and timeouts; the only way to send a command |
+| `internal/clusters` | File with the clusters of the devices |
 | `internal/live`, `internal/web` | Event stream, pages and actions |
 | `internal/simbridge` | Simulated bridge for tests |
 
