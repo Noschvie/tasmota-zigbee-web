@@ -367,6 +367,12 @@ func (b *Bridge) command(name, payload string) {
 		}
 		device.Name = text
 		b.result(map[string]any{short: map[string]string{"Name": text}})
+	case name == "ZbStatus0":
+		b.result(map[string]any{name: map[string]any{"Device": "0x0000", "IEEEAddr": Coordinator}})
+	case name == "ZbBindState":
+		b.listBindings(payload)
+	case name == "ZbBind" || name == "ZbUnbind":
+		b.bind(name, payload)
 	case name == "ZbLight":
 		short, light, set := strings.Cut(payload, ",")
 		b.mu.Lock()
@@ -387,12 +393,6 @@ func (b *Bridge) command(name, payload string) {
 			}
 			b.result(map[string]any{name: map[string]any{cmp.Or(device.Name, device.Short): fields}})
 		}
-	case name == "ZbStatus0":
-		b.result(map[string]any{name: map[string]any{"Device": "0x0000", "IEEEAddr": Coordinator}})
-	case name == "ZbBindState":
-		b.listBindings(payload)
-	case name == "ZbBind" || name == "ZbUnbind":
-		b.bind(name, payload)
 	case name == "ZbProbe":
 		b.mu.Lock()
 		device := b.find(payload)

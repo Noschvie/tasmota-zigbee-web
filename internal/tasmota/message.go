@@ -49,6 +49,8 @@ type Message struct {
 	GroupAnswers []GroupAnswer
 	// Response is the answer of a device to a command or to a written attribute.
 	Response *Response
+	// PermitJoin says whether new devices can join now (ZbState).
+	PermitJoin *bool
 	// Reporting are answers of devices about the reports they send by themselves.
 	Reporting []ReportingAnswer
 	// Bindings is a part of the binding table of a device (ZbBindState).
@@ -57,8 +59,6 @@ type Message struct {
 	Bound *BindingAnswer
 	// Coordinator is the IEEE address of the bridge, if the message has it.
 	Coordinator string
-	// PermitJoin says whether new devices can join now (ZbState).
-	PermitJoin *bool
 }
 
 // Network is where the bridge can be reached.

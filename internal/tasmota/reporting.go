@@ -325,8 +325,8 @@ func bindCommand(name, short string, b Binding, toShort string) Command {
 	return Command{Name: name, Payload: zbSendFields(fields).Payload}
 }
 
-// Coordinator asks the bridge for its own IEEE address.
-func Coordinator() Command { return Command{Name: "ZbStatus0"} }
+// BridgeAddress asks the bridge for its own IEEE address.
+func BridgeAddress() Command { return Command{Name: "ZbStatus0"} }
 
 func parseCoordinator(raw json.RawMessage) string {
 	var answer struct{ IEEEAddr string }

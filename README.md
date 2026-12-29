@@ -4,7 +4,7 @@ Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee B
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
 **Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes,
-reporting and bindings, groups with scenes, KNX group addresses and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
+groups with scenes, KNX group addresses and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
 can also remove devices.
 
 | Page | Content |

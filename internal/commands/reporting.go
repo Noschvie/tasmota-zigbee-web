@@ -142,7 +142,7 @@ func (s *Service) readBindings(id string) error {
 		// Bindings name the bridge by its address. Without it they are shown
 		// with an unknown target.
 		_ = s.wait(&job{timeout: s.timeouts.Query, prepare: func() (request, error) {
-			return request{command: tasmota.Coordinator(), match: func(m tasmota.Message) (bool, error) {
+			return request{command: tasmota.BridgeAddress(), match: func(m tasmota.Message) (bool, error) {
 				return m.Coordinator != "", rejected(m, "ZbStatus0") // stored by HandleMessage
 			}}, nil
 		}})
