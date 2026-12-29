@@ -80,7 +80,9 @@ templ groupsLive(view GroupsView) {
 											if group.Switchable {
 												@powerButtons("group-"+group.Number, group.Label, group.ActionPath("power")+"?list", "#live", group.Power, group.Locked)
 											}
-											@groupState(group)
+											<div class="state-line">
+												@groupState(group)
+											</div>
 										</div>
 									</td>
 								</tr>
@@ -235,11 +237,13 @@ templ groupLive(view GroupDetailView) {
 							<div class="control">
 								<span class="control-label">Power</span>
 								@powerButtons("group", view.Group.Label, view.Group.ActionPath("power"), "#live", view.Group.Power, view.Group.Locked)
-								if view.Group.Kind == state.Power && (view.Group.Running || view.Group.Error != "") {
-									@controlState(view.Group.CommandView, state.Power, true)
-								} else if view.Group.PowerText != "" {
-									<span class="command-state">{ view.Group.PowerText }</span>
-								}
+								<div class="state-line">
+									if view.Group.Kind == state.Power && (view.Group.Running || view.Group.Error != "") {
+										@controlState(view.Group.CommandView, state.Power, true)
+									} else if view.Group.PowerText != "" {
+										<span class="command-state">{ view.Group.PowerText }</span>
+									}
+								</div>
 							</div>
 						}
 						if view.Group.Brightness != nil {
