@@ -60,6 +60,27 @@ func TestParseInfo(t *testing.T) {
 	}
 }
 
+func TestParseLight(t *testing.T) {
+	for config, want := range map[string]int{
+		`["O01","L01.2"]`:    2,
+		`["L0F.1"]`:          1,
+		`["L01.0"]`:          0,
+		`["L01.1","L02.5"]`:  5,
+		`["O01"]`:            -1,
+		`["L01","L01.9",""]`: -1,
+		`"L01.1"`:            -1,
+	} {
+		d := parse(t, "tele/bridge/SENSOR", `{"ZbInfo":{"0xE1A7":{"Device":"0xE1A7","Config":`+config+`}}}`).Info[0]
+		got := -1
+		if d.Light != nil {
+			got = *d.Light
+		}
+		if got != want {
+			t.Errorf("%s: light = %d, want %d", config, got, want)
+		}
+	}
+}
+
 func TestParseReceived(t *testing.T) {
 	for payload, want := range map[string]string{
 		`{"ZbReceived":{"0xE1A7":{"Device":"0xE1A7","Power":0,"Endpoint":15,"LinkQuality":78}}}`: "off",

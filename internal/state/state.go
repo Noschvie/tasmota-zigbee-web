@@ -126,6 +126,7 @@ type Device struct {
 	Dimmer       *int // 0 to 254
 	CT           *int // mired
 	LinkQuality  *int
+	Light        *int // light type, see tasmota.DeviceReport
 	Reachable    *bool
 	Command      CommandStatus
 	// Revision grows with every change that affects how the device is shown,
@@ -310,6 +311,7 @@ func (s *Store) Report(report tasmota.DeviceReport) (complete bool) {
 	merge(&device.Power, report.Power)
 	merge(&device.Dimmer, report.Dimmer)
 	merge(&device.CT, report.CT)
+	merge(&device.Light, report.Light)
 	merge(&device.LinkQuality, report.LinkQuality)
 	merge(&device.Reachable, report.Reachable)
 	if before.Revision == 0 || !sameDevice(before, *device) {
@@ -446,7 +448,7 @@ func sameDevice(a, b Device) bool {
 	return a.ID == b.ID && a.ShortAddress == b.ShortAddress && a.IEEEAddress == b.IEEEAddress && a.Name == b.Name &&
 		a.Model == b.Model && a.Manufacturer == b.Manufacturer && sameValue(a.Power, b.Power) &&
 		sameValue(a.Dimmer, b.Dimmer) && sameValue(a.CT, b.CT) && slices.EqualFunc(a.Endpoints, b.Endpoints, sameEndpoint) &&
-		sameValue(a.LinkQuality, b.LinkQuality) && sameValue(a.Reachable, b.Reachable)
+		sameValue(a.Light, b.Light) && sameValue(a.LinkQuality, b.LinkQuality) && sameValue(a.Reachable, b.Reachable)
 }
 
 func sameEndpoint(a, b Endpoint) bool {
