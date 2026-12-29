@@ -53,6 +53,7 @@ func (h *Hub) Publish(change state.Change) {
 	defer h.mu.Unlock()
 	for sub := range h.subs {
 		sub.pending.Bridge = sub.pending.Bridge || change.Bridge
+		sub.pending.Pairing = sub.pending.Pairing || change.Pairing
 		for _, id := range change.Devices {
 			if !slices.Contains(sub.pending.Devices, id) {
 				sub.pending.Devices = append(sub.pending.Devices, id)

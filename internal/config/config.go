@@ -32,7 +32,9 @@ type Config struct {
 	// Location is the time zone (TZ) of displayed times.
 	Location *time.Location
 	LogLevel slog.Level
-	MQTT     MQTTConfig
+	// DataDir is the directory of the cluster file, default "/data".
+	DataDir string
+	MQTT    MQTTConfig
 	// Topics are the MQTT topics of the Zigbee bridge.
 	Topics tasmota.Topics
 }
@@ -55,7 +57,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 		return fallback
 	}
-	cfg := Config{HTTPAddr: get("HTTP_ADDR", ":8090")}
+	cfg := Config{HTTPAddr: get("HTTP_ADDR", ":8090"), DataDir: get("DATA_DIR", "/data")}
 
 	if err := checkAuth(get); err != nil {
 		return Config{}, err

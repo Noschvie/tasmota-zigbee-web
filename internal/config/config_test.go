@@ -29,7 +29,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.HTTPAddr != ":8090" || cfg.BasePath != "" || cfg.LogLevel != slog.LevelInfo || cfg.Location.String() != "UTC" {
+	if cfg.HTTPAddr != ":8090" || cfg.BasePath != "" || cfg.DataDir != "/data" || cfg.LogLevel != slog.LevelInfo || cfg.Location.String() != "UTC" {
 		t.Errorf("defaults = %+v", cfg)
 	}
 	if got := cfg.MQTT.Broker.String(); got != "mqtt://mosquitto:1883" {

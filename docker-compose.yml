@@ -19,11 +19,14 @@ services:
       - MQTT_USERNAME=${MQTT_USERNAME:-}
       - MQTT_PASSWORD=${MQTT_PASSWORD:-}
       - MQTT_CLIENT_ID=${MQTT_CLIENT_ID:-}
+      - DATA_DIR=/data
       - TASMOTA_TOPIC=${TASMOTA_TOPIC:-}
       - TASMOTA_FULL_TOPIC=${TASMOTA_FULL_TOPIC:-}
       - TASMOTA_PREFIXES=${TASMOTA_PREFIXES:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - TZ=${TZ:-Europe/Vienna}
+    volumes:
+      - ./volumes/data:/data     # clusters of the devices; must belong to the user above
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

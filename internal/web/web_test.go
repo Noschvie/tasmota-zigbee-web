@@ -37,7 +37,7 @@ func ptr[T any](v T) *T { return &v }
 func setup(t *testing.T, basePath string) (http.Handler, *state.Store, *fakeCommands, *live.Hub) {
 	t.Helper()
 	hub := live.NewHub()
-	store := state.New("bridge", hub.Publish)
+	store := state.New("bridge", nil, hub.Publish)
 	store.UpdateBridge(func(b *state.Bridge) { b.BrokerConnected, b.Presence, b.Ready = true, state.Online, true })
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: lamp, Name: `<b>Lamp</b>`, Power: ptr(true)})
 	fake := &fakeCommands{}

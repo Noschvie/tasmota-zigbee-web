@@ -23,10 +23,18 @@ import (
 // Device is a simulated Zigbee device.
 type Device struct {
 	Short, IEEE, Name, Model, Manufacturer string
-	Power                                  *int
+	Power, Dimmer, CT                      *int
+	Endpoints                              []Endpoint
 	LinkQuality                            int
 	// Silent devices accept commands but never report a value.
 	Silent bool
+}
+
+// Endpoint is an endpoint with its clusters. One without clusters is listed
+// by a probe, but not described.
+type Endpoint struct {
+	ID            int
+	Input, Output []string
 }
 
 // Bridge is the simulated bridge with its broker.
@@ -43,12 +51,14 @@ type Bridge struct {
 	options  map[string]string
 	mute     bool
 	commands []string
+	window   time.Duration
+	closing  *time.Timer // while the network is open
 }
 
 // Start listens on address ("127.0.0.1:0" for any port). username and
 // password are the only accepted login; both empty accept everyone.
 func Start(address, topic, username, password string, devices ...Device) (*Bridge, error) {
-	b := &Bridge{Topic: topic, options: map[string]string{}}
+	b := &Bridge{Topic: topic, options: map[string]string{}, window: 60 * time.Second}
 	for _, device := range devices {
 		b.devices = append(b.devices, &device)
 	}
@@ -113,6 +123,13 @@ func (b *Bridge) SetMute(mute bool) {
 	b.mute = mute
 }
 
+// SetWindow changes how long the network stays open.
+func (b *Bridge) SetWindow(window time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.window = window
+}
+
 // Commands returns the received commands ("ZbSend {…}").
 func (b *Bridge) Commands() []string {
 	b.mu.Lock()
@@ -127,6 +144,59 @@ func (b *Bridge) Switch(short string, power int) {
 	device.Power = &power
 	b.mu.Unlock()
 	b.report(device)
+}
+
+// Join adds a device as if it had been paired: it announces itself and is
+// then asked for its clusters.
+func (b *Bridge) Join(device Device) {
+	b.mu.Lock()
+	if old := b.find(device.Short); old != nil {
+		*old = device
+	} else {
+		b.devices = append(b.devices, &device)
+	}
+	b.mu.Unlock()
+	b.state(map[string]any{"Status": 34, "IEEEAddr": device.IEEE, "ShortAddr": device.Short, "ParentNetwork": "0x0000"})
+	b.state(map[string]any{"Status": 30, "IEEEAddr": device.IEEE, "ShortAddr": device.Short, "PowerSource": true,
+		"ReceiveWhenIdle": true, "Security": false})
+	b.describe(device)
+}
+
+// describe sends the endpoints and clusters of a device.
+func (b *Bridge) describe(device Device) {
+	hex := func(id int) string { return fmt.Sprintf("0x%02X", id) }
+	ids := []string{}
+	for _, endpoint := range device.Endpoints {
+		ids = append(ids, hex(endpoint.ID))
+	}
+	b.state(map[string]any{"Status": 32, "ActiveEndpoints": ids})
+	for _, endpoint := range device.Endpoints {
+		if endpoint.Input != nil {
+			b.state(map[string]any{"Status": 33, "Device": device.Short, "Endpoint": hex(endpoint.ID), "ProfileId": "0x0104",
+				"DeviceId": "0x0102", "InClusters": endpoint.Input, "OutClusters": endpoint.Output})
+		}
+	}
+}
+
+func (b *Bridge) state(fields map[string]any) {
+	payload, _ := json.Marshal(map[string]any{"ZbState": fields})
+	b.Publish("tele", "RESULT", string(payload), false)
+}
+
+// permitJoin opens or closes the network.
+func (b *Bridge) permitJoin(open bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closing != nil {
+		b.closing.Stop()
+		b.closing = nil
+	}
+	if !open {
+		b.state(map[string]any{"Status": 20, "Message": "Disable Pairing mode"})
+		return
+	}
+	b.closing = time.AfterFunc(b.window, func() { b.permitJoin(false) })
+	b.state(map[string]any{"Status": 21, "Message": "Enable Pairing mode for 60 seconds"})
 }
 
 // Publish sends any message as the bridge; kind is stat or tele.
@@ -156,6 +226,12 @@ func (b *Bridge) sensor(name string, device *Device, fields map[string]any) {
 	if device.Power != nil {
 		fields["Power"] = *device.Power
 	}
+	if device.Dimmer != nil {
+		fields["Dimmer"] = *device.Dimmer
+	}
+	if device.CT != nil {
+		fields["CT"] = *device.CT
+	}
 	fields["LinkQuality"] = device.LinkQuality
 	payload, _ := json.Marshal(map[string]any{name: map[string]any{device.Short: fields}})
 	b.Publish("tele", "SENSOR", string(payload), false)
@@ -182,6 +258,8 @@ func (b *Bridge) command(name, payload string) {
 		}
 		b.result(map[string]string{name: option})
 	case name == "ZbStatus1":
+		b.mu.Lock()
+		defer b.mu.Unlock()
 		list := []map[string]string{}
 		for _, device := range b.devices {
 			entry := map[string]string{"Device": device.Short}
@@ -192,18 +270,52 @@ func (b *Bridge) command(name, payload string) {
 		}
 		b.result(map[string]any{name: list})
 	case name == "ZbInfo":
+		b.mu.Lock()
 		device := b.find(payload)
 		if device == nil {
+			b.mu.Unlock()
 			b.result(map[string]string{name: "Unknown device"})
 			return
 		}
-		b.mu.Lock()
+		endpoints := []int{}
+		for _, endpoint := range device.Endpoints {
+			endpoints = append(endpoints, endpoint.ID)
+		}
 		b.sensor(name, device, map[string]any{"IEEEAddr": device.IEEE, "ModelId": device.Model,
-			"Manufacturer": device.Manufacturer, "Endpoints": []int{1}, "Reachable": !device.Silent, "LastSeen": 5})
+			"Manufacturer": device.Manufacturer, "Endpoints": endpoints, "Reachable": !device.Silent, "LastSeen": 5})
 		b.mu.Unlock()
 		b.result(map[string]string{name: "Done"})
 	case name == "ZbSend":
 		b.send(payload)
+	case name == "ZbName":
+		short, text, _ := strings.Cut(payload, ",")
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		device := b.find(short)
+		if device == nil {
+			b.result(map[string]string{name: "Unknown device"})
+			return
+		}
+		device.Name = text
+		b.result(map[string]any{short: map[string]string{"Name": text}})
+	case name == "ZbProbe":
+		b.mu.Lock()
+		device := b.find(payload)
+		if device == nil {
+			b.mu.Unlock()
+			b.result(map[string]string{name: "Unknown device"})
+			return
+		}
+		described := *device
+		b.mu.Unlock()
+		b.result(map[string]string{name: "Done"})
+		if !described.Silent {
+			time.Sleep(b.Delay)
+			b.describe(described)
+		}
+	case name == "ZbPermitJoin":
+		b.result(map[string]string{name: "Done"})
+		b.permitJoin(payload == "1")
 	default:
 		b.result(map[string]string{"Command": "Unknown"})
 	}
@@ -213,12 +325,17 @@ func (b *Bridge) send(payload string) {
 	var request struct {
 		Device string
 		Send   map[string]any
+		Read   map[string]bool
 	}
 	if json.Unmarshal([]byte(payload), &request) != nil {
 		b.result(map[string]string{"ZbSend": "Invalid JSON"})
 		return
 	}
+	b.mu.Lock()
 	device := b.find(request.Device)
+	// With SetOption116 1 the new value is only sent when it is read.
+	quiet := b.options["SetOption116"] == "ON" && request.Read == nil
+	b.mu.Unlock()
 	if device == nil {
 		b.result(map[string]string{"ZbSend": "Unknown device"})
 		return
@@ -229,16 +346,34 @@ func (b *Bridge) send(payload string) {
 	}
 	time.Sleep(b.Delay)
 	b.mu.Lock()
-	power := 0
-	switch strings.ToLower(fmt.Sprint(request.Send["Power"])) {
-	case "1", "true", "on":
-		power = 1
-	case "2", "toggle":
-		if device.Power == nil || *device.Power == 0 {
-			power = 1
+	for name, value := range request.Send {
+		number, isNumber := value.(float64)
+		level := int(number)
+		switch {
+		case name == "Dimmer" && isNumber:
+			device.Dimmer = &level
+		case name == "CT" && isNumber:
+			level = min(level, MaxCT)
+			device.CT = &level
+		case name == "Power":
+			power := 0
+			switch strings.ToLower(fmt.Sprint(value)) {
+			case "1", "true", "on":
+				power = 1
+			case "2", "toggle":
+				if device.Power == nil || *device.Power == 0 {
+					power = 1
+				}
+			}
+			device.Power = &power
 		}
 	}
-	device.Power = &power
 	b.mu.Unlock()
-	b.report(device)
+	if !quiet {
+		b.report(device)
+	}
 }
+
+// MaxCT is the warmest color the simulated devices support; they choose it
+// for higher values.
+const MaxCT = 500

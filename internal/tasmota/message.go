@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -28,9 +29,34 @@ type Message struct {
 	Info []DeviceReport
 	// Received are attributes reported by devices (ZbReceived).
 	Received []DeviceReport
+	// Renamed is the answer to ZbName with the stored name.
+	Renamed *DeviceRef
 	// Announced is a device that joined or came back (ZbState).
 	Announced *DeviceReport
+	// ActiveEndpoints is the first answer to ZbProbe; nil if the message is
+	// none. Tasmota does not say which device it belongs to.
+	ActiveEndpoints []int
+	// Clusters are the clusters of one endpoint (ZbProbe and pairing).
+	Clusters *ClusterReport
+	// PermitJoin says whether new devices can join now (ZbState).
+	PermitJoin *bool
 }
+
+// ClusterReport lists the clusters of one endpoint of a device.
+type ClusterReport struct {
+	ShortAddress string
+	Endpoint     int
+	Input        []string // "0x0006"
+	Output       []string
+}
+
+// Status codes of ZbState.
+const (
+	statePairingClosed   = 20
+	statePairingOpen     = 21
+	stateActiveEndpoints = 32
+	stateClusters        = 33
+)
 
 // DeviceRef is an entry of the device list.
 type DeviceRef struct {
@@ -46,7 +72,10 @@ type DeviceReport struct {
 	Name         string
 	Model        string
 	Manufacturer string
+	Endpoints    []int
 	Power        *bool
+	Dimmer       *int // 0 to 254, see DimmerPercent
+	CT           *int // color temperature in mired
 	LinkQuality  *int
 	Reachable    *bool
 }
@@ -54,6 +83,7 @@ type DeviceReport struct {
 var (
 	shortAddress = regexp.MustCompile(`^0x[0-9A-F]{4}$`)
 	ieeeAddress  = regexp.MustCompile(`^0x[0-9A-F]{16}$`)
+	clusterID    = regexp.MustCompile(`^0x[0-9A-F]{4}$`)
 )
 
 // ValidIEEE reports whether s is an IEEE address as used for device ids.
@@ -61,13 +91,17 @@ func ValidIEEE(s string) bool { return ieeeAddress.MatchString(s) }
 
 // normalize returns an address as "0x" and upper case digits, or "" if it is none.
 func normalize(address string, format *regexp.Regexp) string {
-	if len(address) > 2 && (address[:2] == "0x" || address[:2] == "0X") {
-		address = "0x" + strings.ToUpper(address[2:])
-	}
-	if !format.MatchString(address) || strings.Trim(address, "0x") == "" {
+	if address = upperHex(address); !format.MatchString(address) || strings.Trim(address, "0x") == "" {
 		return ""
 	}
 	return address
+}
+
+func upperHex(s string) string {
+	if len(s) > 2 && (s[:2] == "0x" || s[:2] == "0X") {
+		return "0x" + strings.ToUpper(s[2:])
+	}
+	return s
 }
 
 // Parse reads a message. The error describes the problem without repeating
@@ -107,19 +141,81 @@ func (t Topics) Parse(topic string, payload []byte) (Message, error) {
 		case "ZbReceived":
 			message.Received = parseDevices(raw)
 		case "ZbState":
-			var state struct{ IEEEAddr, ShortAddr string }
-			if json.Unmarshal(raw, &state) == nil {
-				report := DeviceReport{
-					ShortAddress: normalize(state.ShortAddr, shortAddress),
-					IEEEAddress:  normalize(state.IEEEAddr, ieeeAddress),
-				}
-				if report.ShortAddress != "" && report.IEEEAddress != "" {
-					message.Announced = &report
-				}
+			parseState(raw, &message)
+		default:
+			// {"0x2916":{"Name":"Desk"}}
+			var answer struct{ Name *string }
+			if short := normalize(name, shortAddress); short != "" && json.Unmarshal(raw, &answer) == nil && answer.Name != nil {
+				message.Renamed = &DeviceRef{ShortAddress: short, Name: *answer.Name}
 			}
 		}
 	}
 	return message, nil
+}
+
+// parseState reads ZbState: pairing, joining devices and the answers to ZbProbe.
+func parseState(raw json.RawMessage, message *Message) {
+	var state struct {
+		Status                      int
+		IEEEAddr, ShortAddr, Device string
+		ActiveEndpoints             []json.RawMessage
+		Endpoint                    json.RawMessage
+		InClusters, OutClusters     []string
+	}
+	if json.Unmarshal(raw, &state) != nil {
+		return
+	}
+	switch state.Status {
+	case statePairingClosed, statePairingOpen:
+		open := state.Status == statePairingOpen
+		message.PermitJoin = &open
+	case stateActiveEndpoints:
+		message.ActiveEndpoints = parseEndpoints(state.ActiveEndpoints)
+	case stateClusters:
+		endpoint, ok := parseEndpoint(state.Endpoint)
+		if short := normalize(state.Device, shortAddress); ok && short != "" {
+			message.Clusters = &ClusterReport{ShortAddress: short, Endpoint: endpoint,
+				Input: parseClusters(state.InClusters), Output: parseClusters(state.OutClusters)}
+		}
+	}
+	report := DeviceReport{
+		ShortAddress: normalize(state.ShortAddr, shortAddress),
+		IEEEAddress:  normalize(state.IEEEAddr, ieeeAddress),
+	}
+	if report.ShortAddress != "" && report.IEEEAddress != "" {
+		message.Announced = &report
+	}
+}
+
+// parseEndpoint accepts 15 as well as "0x0F": Tasmota uses both.
+func parseEndpoint(raw json.RawMessage) (int, bool) {
+	text, ok := scalar(raw)
+	if !ok {
+		return 0, false
+	}
+	endpoint, err := strconv.ParseUint(text, 0, 8)
+	return int(endpoint), err == nil && endpoint > 0
+}
+
+// parseEndpoints never returns nil, so that an empty list is a list.
+func parseEndpoints(raw []json.RawMessage) []int {
+	endpoints := []int{}
+	for _, entry := range raw {
+		if endpoint, ok := parseEndpoint(entry); ok && !slices.Contains(endpoints, endpoint) {
+			endpoints = append(endpoints, endpoint)
+		}
+	}
+	return endpoints
+}
+
+func parseClusters(ids []string) []string {
+	clusters := []string{}
+	for _, id := range ids {
+		if id = upperHex(id); clusterID.MatchString(id) {
+			clusters = append(clusters, id)
+		}
+	}
+	return clusters
 }
 
 // scalar returns strings, numbers and booleans as text.
@@ -176,7 +272,13 @@ func parseDevices(raw json.RawMessage) []DeviceReport {
 			Model:        text("ModelId"),
 			Manufacturer: text("Manufacturer"),
 			Power:        parsePower(fields["Power"]),
-			LinkQuality:  parseLinkQuality(fields["LinkQuality"]),
+			Dimmer:       parseNumber(fields["Dimmer"], maxDimmer),
+			CT:           parseNumber(fields["CT"], 65534),
+			LinkQuality:  parseNumber(fields["LinkQuality"], 254),
+		}
+		var endpoints []json.RawMessage
+		if json.Unmarshal(fields["Endpoints"], &endpoints) == nil {
+			report.Endpoints = parseEndpoints(endpoints)
 		}
 		if report.ShortAddress == "" {
 			report.ShortAddress = normalize(key, shortAddress)
@@ -206,10 +308,11 @@ func parsePower(raw json.RawMessage) *bool {
 	return &on
 }
 
-// parseLinkQuality returns nil for 255, which Zigbee uses for "unknown".
-func parseLinkQuality(raw json.RawMessage) *int {
+// parseNumber returns nil for values above limit: Zigbee uses the highest
+// value of a type (255 or 65535) for "unknown".
+func parseNumber(raw json.RawMessage, limit int) *int {
 	var value *int
-	if raw == nil || json.Unmarshal(raw, &value) != nil || value == nil || *value < 0 || *value > 254 {
+	if raw == nil || json.Unmarshal(raw, &value) != nil || value == nil || *value < 0 || *value > limit {
 		return nil
 	}
 	return value

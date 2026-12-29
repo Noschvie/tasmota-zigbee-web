@@ -1,0 +1,248 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package commands
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
+)
+
+// The actions return once the command is queued; the state of the device (or
+// of pairing) shows the progress and the result.
+
+// Devices can round a value or limit it to what they support. A report counts
+// as the requested value within these distances.
+const (
+	dimmerTolerance = 3 // of 254
+	ctTolerance     = 5 // mired
+)
+
+// Power switches a device.
+func (s *Service) Power(id string, power tasmota.Power) error {
+	return s.setValue(id, state.Power, "Power",
+		func(short string) tasmota.Command { return tasmota.SendPower(short, power) },
+		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
+			if report.Power == nil {
+				return false, false, ""
+			}
+			// The result of toggle is not known in advance: any value counts.
+			on := *report.Power
+			return true, power == tasmota.PowerToggle || on == (power == tasmota.PowerOn),
+				map[bool]string{true: "The device reports that it is still on.", false: "The device reports that it is still off."}[on]
+		})
+}
+
+// Dimmer sets the brightness in percent.
+func (s *Service) Dimmer(id string, percent int) error {
+	if percent < 0 || percent > 100 {
+		return fmt.Errorf("%w: the brightness must be between 0 and 100 percent", ErrInvalid)
+	}
+	return s.setValue(id, state.Dimmer, "Dimmer",
+		func(short string) tasmota.Command { return tasmota.SendDimmer(short, percent) },
+		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
+			if report.Dimmer == nil {
+				return false, false, ""
+			}
+			return true, near(*report.Dimmer, tasmota.DimmerRaw(percent), dimmerTolerance),
+				fmt.Sprintf("The device reports %d %% instead of %d %%.", tasmota.DimmerPercent(*report.Dimmer), percent)
+		})
+}
+
+// ColorTemperature sets the color temperature in mired.
+func (s *Service) ColorTemperature(id string, mired int) error {
+	if mired < tasmota.MinCT || mired > tasmota.MaxCT {
+		return fmt.Errorf("%w: the color temperature must be between %d and %d mired", ErrInvalid, tasmota.MinCT, tasmota.MaxCT)
+	}
+	return s.setValue(id, state.CT, "CT",
+		func(short string) tasmota.Command { return tasmota.SendCT(short, mired) },
+		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
+			if report.CT == nil {
+				return false, false, ""
+			}
+			return true, near(*report.CT, mired, ctTolerance),
+				fmt.Sprintf("The device reports %d mired instead of %d.", *report.CT, mired)
+		})
+}
+
+func near(a, b, tolerance int) bool { return max(a-b, b-a) <= tolerance }
+
+// setValue changes a value of a device. "Done" only means that the bridge has
+// accepted the command; the value reported by the device decides. check says
+// whether a report has the value, whether it is the requested one, and what
+// to tell if it stays different.
+func (s *Service) setValue(id string, kind state.CommandKind, attribute string, command func(short string) tasmota.Command,
+	check func(tasmota.DeviceReport) (reported, ok bool, problem string)) error {
+	different := "" // written by match, read after the job has ended
+	return s.action(id, kind, s.timeouts.Send, func(short string) request {
+		r := request{command: command(short), match: func(m tasmota.Message) (bool, error) {
+			for _, report := range m.Received {
+				if report.ShortAddress != short {
+					continue
+				}
+				if reported, ok, problem := check(report); ok {
+					return true, nil
+				} else if reported {
+					different = problem
+				}
+			}
+			return false, rejected(m, "ZbSend")
+		}}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.noReadback {
+			read := tasmota.Read(short, attribute)
+			r.readback = &read
+		}
+		return r
+	}, func() string { return different })
+}
+
+// Rename stores a name for the device in the bridge.
+func (s *Service) Rename(id, name string) error {
+	if err := tasmota.CheckName(name); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return s.action(id, state.Name, s.timeouts.Query, func(short string) request {
+		return request{command: tasmota.SetName(short, name), match: func(m tasmota.Message) (bool, error) {
+			if m.Renamed != nil && m.Renamed.ShortAddress == short {
+				if m.Renamed.Name != name {
+					return false, fmt.Errorf("the bridge stored the name %q instead", m.Renamed.Name)
+				}
+				return true, nil
+			}
+			return false, rejected(m, "ZbName")
+		}}
+	}, bridgeSilent)
+}
+
+// RefreshDevice reads what the bridge knows about a device.
+func (s *Service) RefreshDevice(id string) error {
+	return s.action(id, state.Refresh, s.timeouts.Query, func(short string) request {
+		return request{command: tasmota.DeviceInfo(short), match: matchInfo(short)}
+	}, bridgeSilent)
+}
+
+// Probe asks a device for its endpoints and clusters. It succeeds when every
+// endpoint has answered; what was reported until then is kept in any case.
+func (s *Service) Probe(id string) error {
+	var missing map[int]bool // endpoints without an answer; nil before the list
+	return s.action(id, state.Probe, s.timeouts.Probe, func(short string) request {
+		answered := map[int]bool{}
+		return request{command: tasmota.Probe(short), match: func(m tasmota.Message) (bool, error) {
+			if m.ActiveEndpoints != nil && missing == nil {
+				missing = map[int]bool{}
+				for _, endpoint := range m.ActiveEndpoints {
+					// Green Power has no functions, and not every device or
+					// firmware describes it.
+					if endpoint != tasmota.EndpointGreenPower && !answered[endpoint] {
+						missing[endpoint] = true
+					}
+				}
+			}
+			if m.Clusters != nil && m.Clusters.ShortAddress == short {
+				answered[m.Clusters.Endpoint] = true
+				delete(missing, m.Clusters.Endpoint)
+			}
+			if missing != nil && len(missing) == 0 {
+				s.want(short, true) // the bridge may know more now, e.g. the model
+				return true, nil
+			}
+			return false, rejected(m, "ZbProbe")
+		}}
+	}, func() string {
+		if missing != nil {
+			return "The device did not describe all of its endpoints."
+		}
+		return ""
+	})
+}
+
+func bridgeSilent() string { return "No answer from the bridge." }
+
+// action queues a command for a device. onTimeout explains a missing answer;
+// "" means that the device did not answer at all.
+func (s *Service) action(id string, kind state.CommandKind, timeout time.Duration, build func(short string) request, onTimeout func() string) error {
+	device, bridge, ok := s.store.Device(id)
+	switch {
+	case !ok:
+		return ErrUnknownDevice
+	case !device.Complete():
+		return ErrIncomplete
+	case !bridge.Controllable():
+		return ErrUnavailable
+	case !s.store.BeginCommand(id, kind):
+		return ErrBusy
+	}
+
+	result, err := s.queue.add(&job{timeout: timeout, prepare: func() (request, error) {
+		device, _, ok := s.store.Device(id)
+		if !ok {
+			return request{}, ErrUnknownDevice
+		}
+		return build(device.ShortAddress), nil
+	}})
+	if err != nil {
+		s.store.EndCommand(id, sentence(err))
+		return err
+	}
+	go func() {
+		err := <-result
+		problem := deviceProblem(err)
+		if errors.Is(err, ErrTimeout) {
+			if text := onTimeout(); text != "" {
+				problem = text
+			}
+		}
+		s.store.EndCommand(id, problem)
+	}()
+	return nil
+}
+
+// PermitJoin opens the network for new devices for one minute, or closes it.
+func (s *Service) PermitJoin(open bool) error {
+	if !s.store.Bridge().Controllable() {
+		return ErrUnavailable
+	}
+	if !s.store.BeginPairingCommand() {
+		return ErrBusy
+	}
+	result, err := s.queue.add(&job{timeout: s.timeouts.Join, prepare: func() (request, error) {
+		return request{command: tasmota.PermitJoin(open), match: func(m tasmota.Message) (bool, error) {
+			if m.PermitJoin != nil && *m.PermitJoin == open {
+				return true, nil
+			}
+			// A network that is closed already may only be confirmed.
+			if !open && m.Results["ZbPermitJoin"] == "Done" && !s.store.Bridge().Pairing.Open {
+				return true, nil
+			}
+			return false, rejected(m, "ZbPermitJoin")
+		}}, nil
+	}})
+	if err != nil {
+		s.store.EndPairingCommand(sentence(err))
+		return err
+	}
+	go func() {
+		err := <-result
+		problem := deviceProblem(err)
+		if errors.Is(err, ErrTimeout) {
+			problem = bridgeSilent()
+		}
+		s.store.EndPairingCommand(problem)
+	}()
+	return nil
+}
+
+// Refresh reads the options, the device list and all devices again.
+func (s *Service) Refresh() error {
+	if bridge := s.store.Bridge(); !bridge.BrokerConnected || bridge.Presence != state.Online {
+		return ErrUnavailable
+	}
+	s.requestReload()
+	return nil
+}

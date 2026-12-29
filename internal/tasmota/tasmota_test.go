@@ -5,6 +5,7 @@ package tasmota
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -121,5 +122,82 @@ func TestSendPower(t *testing.T) {
 	}
 	if _, ok := ParsePower("On; Restart 1"); ok {
 		t.Error("invalid power accepted")
+	}
+}
+
+// The messages of ZbProbe and pairing, as in the Tasmota documentation.
+func TestParseZbState(t *testing.T) {
+	state := func(fields string) Message { return parse(t, "tele/bridge/RESULT", `{"ZbState":{`+fields+`}}`) }
+	if m := state(`"Status":32,"ActiveEndpoints":["0x0F","0xF2"]`); !slices.Equal(m.ActiveEndpoints, []int{15, 242}) {
+		t.Errorf("endpoints = %v", m.ActiveEndpoints)
+	}
+	if m := state(`"Status":32,"ActiveEndpoints":[]`); m.ActiveEndpoints == nil {
+		t.Error("empty endpoint list is not a list")
+	}
+	m := state(`"Status":33,"Device":"0xe1a7","Endpoint":"0x0F","ProfileId":"0x0104","DeviceId":"0x0102","InClusters":["0x0000","0x0b04","x"],"OutClusters":["0x0019"]`)
+	if c := m.Clusters; c == nil || c.ShortAddress != "0xE1A7" || c.Endpoint != 15 ||
+		!slices.Equal(c.Input, []string{"0x0000", "0x0B04"}) || !slices.Equal(c.Output, []string{"0x0019"}) {
+		t.Errorf("clusters = %+v", c)
+	}
+	if m := state(`"Status":21,"Message":"Enable Pairing mode for 60 seconds"`); m.PermitJoin == nil || !*m.PermitJoin {
+		t.Error("open network not read")
+	}
+	if m := state(`"Status":20,"Message":"Disable Pairing mode"`); m.PermitJoin == nil || *m.PermitJoin {
+		t.Error("closed network not read")
+	}
+	if m := state(`"Status":34,"IEEEAddr":"0x000D6F00AABBCCDD","ShortAddr":"0xE1A7","ParentNetwork":"0x0000"`); m.Announced == nil || m.PermitJoin != nil {
+		t.Errorf("join = %+v", m)
+	}
+}
+
+func TestParseValues(t *testing.T) {
+	m := parse(t, "tele/bridge/SENSOR", `{"ZbInfo":{"0xE1A7":{"Device":"0xE1A7","Endpoints":[15,"0xF2"],"Dimmer":0,"CT":350,"LinkQuality":255}}}`)
+	d := m.Info[0]
+	if !slices.Equal(d.Endpoints, []int{15, 242}) || d.Dimmer == nil || *d.Dimmer != 0 || *d.CT != 350 || d.LinkQuality != nil {
+		t.Errorf("device = %+v", d)
+	}
+	if d := parse(t, "tele/bridge/SENSOR", `{"ZbReceived":{"0xE1A7":{"Dimmer":255,"CT":65535}}}`).Received[0]; d.Dimmer != nil || d.CT != nil || d.Endpoints != nil {
+		t.Errorf("unknown values = %+v", d)
+	}
+	if m := parse(t, "stat/bridge/RESULT", `{"0xE1A7":{"Name":"Desk"}}`); m.Renamed == nil || *m.Renamed != (DeviceRef{"0xE1A7", "Desk"}) {
+		t.Errorf("renamed = %+v", m.Renamed)
+	}
+}
+
+func TestDimmerConversion(t *testing.T) {
+	for percent := 0; percent <= 100; percent++ {
+		if got := DimmerPercent(DimmerRaw(percent)); got != percent {
+			t.Errorf("%d %% becomes %d %%", percent, got)
+		}
+	}
+	if DimmerRaw(100) != 254 || DimmerPercent(1) != 1 || DimmerPercent(254) != 100 {
+		t.Error("limits are wrong")
+	}
+}
+
+func TestCheckName(t *testing.T) {
+	for name, valid := range map[string]bool{
+		"Desk": true, "Küche 1": true, strings.Repeat("x", 32): true,
+		"": false, " Desk": false, "a,b": false, strings.Repeat("x", 33): false, strings.Repeat("ü", 17): false, "a\nb": false, "a\xff": false,
+	} {
+		if err := CheckName(name); (err == nil) != valid {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+}
+
+func TestCommands(t *testing.T) {
+	for want, c := range map[string]Command{
+		`ZbSend {"Device":"0xE1A7","Send":{"Dimmer":254}}`: SendDimmer("0xE1A7", 100),
+		`ZbSend {"Device":"0xE1A7","Send":{"CT":300}}`:     SendCT("0xE1A7", 300),
+		`ZbSend {"Device":"0xE1A7","Read":{"CT":true}}`:    Read("0xE1A7", "CT"),
+		`ZbName 0xE1A7,Desk`:                               SetName("0xE1A7", "Desk"),
+		`ZbProbe 0xE1A7`:                                   Probe("0xE1A7"),
+		`ZbPermitJoin 1`:                                   PermitJoin(true),
+		`ZbPermitJoin 0`:                                   PermitJoin(false),
+	} {
+		if got := c.Name + " " + c.Payload; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
 	}
 }
