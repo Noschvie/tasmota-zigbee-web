@@ -109,6 +109,9 @@ device and show its state. The page of the device has a panel "KNX" for up to fo
 | Brightness | 5.001 | from KNX; 0 % switches off, other values switch on |
 | Brightness status | 5.001 | to KNX; 0 % while the lamp is off |
 
+"Brightness when switched on" is optional: every telegram that switches on then sets this brightness, also if the lamp is
+on already. Without it, the lamp decides, usually for the last brightness. Switching on the pages is not affected.
+
 The OAuth client needs the scopes `read` and `write` in `OAUTH_CLIENTS` of the gateway. Without `write`, telegrams still
 control the devices, but no status is sent. All addresses must be part of the ETS project in the gateway.
 

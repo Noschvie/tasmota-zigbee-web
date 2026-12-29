@@ -171,6 +171,21 @@ func TestCommandsAndStatus(t *testing.T) {
 	}
 }
 
+func TestBrightnessWhenSwitchedOn(t *testing.T) {
+	link := full
+	link.OnBrightness = 20
+	f := start(t, Links{lamp: link}, nil)
+	f.following(t, "1/1/1")
+	for i, step := range []struct {
+		address string
+		value   any
+		want    string
+	}{{"1/1/1", true, "20"}, {"1/1/3", 70, "70"}, {"1/1/1", true, "20"}, {"1/1/1", false, "off"}} {
+		f.gateway.Telegram(step.address, step.value)
+		f.eventually(t, step.want, func() bool { calls := f.commands.made(); return len(calls) == i+1 && calls[i] == step.want })
+	}
+}
+
 func TestOldTelegramIsIgnored(t *testing.T) {
 	f := start(t, Links{lamp: full}, nil)
 	f.following(t, "1/1/1")
@@ -321,6 +336,8 @@ func TestSetLink(t *testing.T) {
 		link Link
 		want string
 	}{
+		"too bright":        {Link{Switch: "1/1/5", OnBrightness: 101}, "between 1 and 100"},
+		"nothing to switch": {Link{Brightness: "1/1/3", OnBrightness: 20}, "needs a group address"},
 		"no address":        {Link{Switch: "1/1"}, "not a group address"},
 		"out of range":      {Link{Switch: "1/8/1"}, "not a group address"},
 		"twice":             {Link{Switch: "1/1/5", SwitchStatus: "1/1/5"}, "only once"},
