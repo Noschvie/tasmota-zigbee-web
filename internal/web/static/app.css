@@ -756,18 +756,26 @@ a.device-name { color: var(--accent-fg); }
 .device-details .panel-heading { padding: 0; }
 .device-details .state-line { margin-top: 4px; }
 @media (min-width: 45rem) {
-	.page-body:has(.device-heading) { padding-top: 0; scroll-padding-top: 88px; scroll-padding-bottom: calc(var(--sb-h) + 8px); }
-	.page-body:has(.device-heading) > .notice { margin-top: 16px; }
+	/* The heading is placed above the scrolling .page-body, so the scrollbar
+	   starts below it. In the document it stays inside the live region: a live
+	   update then keeps the scrolling element. Its height is fixed, so long
+	   names and models are cut off. */
+	.main-content:has(.device-heading) { --device-heading-h: 67px; position: relative; padding-top: var(--device-heading-h); }
+	.page-body:has(.device-heading) { padding-top: 14px; scroll-padding-top: 8px; scroll-padding-bottom: calc(var(--sb-h) + 8px); }
 	.device-heading {
-		position: sticky;
-		z-index: 10;
-		top: 0;
+		position: absolute;
+		inset: 0 0 auto;
+		height: var(--device-heading-h);
 		align-items: center;
-		margin: 0 calc(-1 * var(--page-pad)) 14px;
-		padding: 8px var(--page-pad);
+		margin: 0;
+		padding: 0 max(var(--page-pad), calc((100% - var(--container)) / 2 + var(--page-pad)));
 		border-bottom: 1px solid var(--line);
-		background: var(--canvas);
 	}
+	.device-heading > div:first-child { min-width: 0; }
+	.device-title h1, .device-facts li:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.device-facts { flex-wrap: nowrap; }
+	.device-facts li { flex: none; }
+	.device-facts li:nth-child(2) { min-width: 0; flex: 0 1 auto; }
 	.device-title .crumbs a { min-height: 0; position: relative; }
 	.device-title .crumbs a::before { position: absolute; inset: -12px -8px; content: ""; } /* 44 px to touch */
 }
