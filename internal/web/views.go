@@ -226,6 +226,8 @@ type DetailView struct {
 	ClustersKnown bool
 	Readings      []ReadingView
 	Values        []ValueView
+	Reporting     []ReportingRow
+	Bindings      BindingsView
 	// Light is nil if the device is not a lamp.
 	Light *LightView
 	// Groups are the groups the device belongs to.
@@ -334,6 +336,8 @@ func (h *handler) detailView(id string) DetailView {
 	view.ClustersKnown = d.ClustersKnown()
 	view.Readings, _ = h.readingViews(d)
 	view.Values = h.valueViews(d)
+	view.Reporting = h.reportingRows(d, snapshot.Bridge)
+	view.Bindings = h.bindingsView(d, snapshot)
 	view.KNX = h.knxView(d)
 	view.Light = lightView(d)
 	for _, group := range snapshot.Groups {

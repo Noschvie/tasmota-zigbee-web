@@ -807,7 +807,8 @@ a.device-name { color: var(--accent-fg); }
 .section-caret { width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
 .section-toggle[aria-expanded="true"] .section-caret { transform: translateY(-2px) rotate(45deg); }
 .section-body { display: none; }
-[data-open~="attributes"] #attributes-body, [data-open~="endpoints"] #endpoints-body { display: block; }
+[data-open~="attributes"] #attributes-body, [data-open~="reporting"] #reporting-body, [data-open~="bindings"] #bindings-body,
+[data-open~="endpoints"] #endpoints-body { display: block; }
 
 /* Values of sensors and attributes */
 .readings { font-size: var(--fs-body); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -819,6 +820,13 @@ a.device-name { color: var(--accent-fg); }
 .knx-table td { vertical-align: top; }
 .knx-note { margin: 0; padding: 0 17px 14px; color: var(--muted); font-size: var(--fs-meta); }
 .knx-note.failed { color: var(--bad); font-weight: 500; }
+.reporting-table td, .binding-table td { vertical-align: top; }
+.phone-change { display: none; }
+.binding-table .cell-sub, .reporting-table .device-name { overflow-wrap: anywhere; }
+.cell-sub.warn { color: var(--warn); }
+.table-note { margin: 0; padding: 10px 17px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-small); }
+.report-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fields:has([name="reports"] option[value="off"]:checked) .report-fields { display: none; }
 .panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
 .button.danger { border-color: var(--bad-solid); background: var(--bad-solid); color: var(--on-bad); }
 
@@ -913,8 +921,12 @@ dialog.dialog::backdrop { background: var(--backdrop); }
 @media (max-width: 56.25rem) {
 	.panel-grid, .panel-grid.service-panels, .panel-grid.service-panels.four { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
 }
+@media (max-width: 56.25rem) {
+	.col-read { display: none; }
+}
 @media (max-width: 44.99rem) {
-	.col-endpoint { display: none; }
+	.col-endpoint, .col-change { display: none; }
+	.phone-change { display: block; }
 	.page-heading:has(.heading-actions) { flex-wrap: wrap; }
 	.controls { gap: 14px; }
 	.control { grid-template-columns: minmax(0, 1fr) auto; }

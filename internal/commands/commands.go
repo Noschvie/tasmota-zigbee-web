@@ -235,6 +235,14 @@ func (s *Service) HandleMessage(topic string, payload []byte, retained bool) {
 			signal(s.unsavedGroups)
 		}
 	}
+	for _, answer := range message.Reporting {
+		if len(answer.Known) > 0 {
+			s.store.SetReporting(answer.ShortAddress, answer.Known)
+		}
+	}
+	if message.Coordinator != "" {
+		s.store.UpdateBridge(func(b *state.Bridge) { b.IEEEAddress = message.Coordinator })
+	}
 	if message.Renamed != nil {
 		s.store.Rename(*message.Renamed)
 	}

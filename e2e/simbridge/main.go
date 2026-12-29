@@ -23,6 +23,7 @@ func main() {
 	}
 	off, level, ct := 0, 120, 250
 	on, bright := 1, 203
+	five := 5.0
 	lamp := []simbridge.Endpoint{
 		{ID: 15, Input: []string{"0x0000", "0x0003", "0x0004", "0x0005", "0x0006", "0x0008", "0x0300"}, Output: []string{"0x0019"}},
 		{ID: 242}}
@@ -32,7 +33,9 @@ func main() {
 			Attributes: map[string]simbridge.Attribute{
 				"0000/4000": {Name: "SWBuildID", Value: "1.0.2", ReadOnly: true},
 				"0006/4003": {Name: "StartUpOnOff", Value: 255.0},
-				"0008/0011": {Name: "OnLevel", Value: 254.0}}},
+				"0008/0011": {Name: "OnLevel", Value: 254.0}},
+			Reporting: map[string]simbridge.Reporting{"0006/0000": {MinInterval: 1, MaxInterval: 3600}, "0008/0000": {MinInterval: 1, MaxInterval: 3600, ReportableChange: &five}},
+			Bindings:  []simbridge.Binding{{Cluster: "0x0006", Endpoint: 15, ToDevice: simbridge.Coordinator, ToEndpoint: 1}}},
 		simbridge.Device{Short: "0x5A10", IEEE: "0x000D6F00AABBCC07", Name: "Shelf lamp", Model: "Dimmable bulb", Manufacturer: "Example",
 			Power: &on, Dimmer: &bright, LinkQuality: 97, Config: []string{"L01.1"}, Groups: map[int]map[int]simbridge.Scene{7: {}},
 			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0004", "0x0005", "0x0006", "0x0008"}, Output: []string{}}}},
@@ -42,6 +45,11 @@ func main() {
 		simbridge.Device{Short: "0x3B07", IEEE: "0x000D6F00AABBCC06", Name: "Hallway motion", Model: "PIR", Manufacturer: "Example",
 			LinkQuality: 64, Values: map[string]any{"Occupancy": 1, "Illuminance": 120, "BatteryPercentage": 55},
 			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001", "0x0400", "0x0406"}, Output: []string{}}}},
+		simbridge.Device{Short: "0x6E44", IEEE: "0x000D6F00AABBCC08", Name: "Wall remote", Model: "Remote", Manufacturer: "Example",
+			LinkQuality: 73, Values: map[string]any{"BatteryPercentage": 91},
+			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001"}, Output: []string{"0x0005", "0x0006", "0x0008"}}},
+			Bindings: []simbridge.Binding{{Cluster: "0x0001", Endpoint: 1, ToDevice: simbridge.Coordinator, ToEndpoint: 1},
+				{Cluster: "0x0006", Endpoint: 1, ToGroup: 7}, {Cluster: "0x0008", Endpoint: 1, ToDevice: "0x000D6F00AABBCC99", ToEndpoint: 1}}},
 		simbridge.Device{Short: "0x4C21", IEEE: "0x000D6F00AABBCC02", Model: "Plug", Manufacturer: "Example", LinkQuality: 41},
 		simbridge.Device{Short: "0x90B3", IEEE: "0x000D6F00AABBCC03", Name: "Unplugged lamp", Model: "Bulb", Power: &off,
 			Manufacturer: "Example", LinkQuality: 12, Silent: true})

@@ -47,6 +47,12 @@ type Device struct {
 	Groups map[int]map[int]Scene
 	// MaxGroups limits the groups; 0 is no limit.
 	MaxGroups int
+	// Reporting are the configured reports by cluster and number ("0006/0000").
+	Reporting map[string]Reporting
+	// Bindings are the entries of the binding table.
+	Bindings []Binding
+	// NoBindingTable is true for devices that do not list their bindings.
+	NoBindingTable bool
 }
 
 // Scene is what a device remembers.
@@ -381,6 +387,12 @@ func (b *Bridge) command(name, payload string) {
 			}
 			b.result(map[string]any{name: map[string]any{cmp.Or(device.Name, device.Short): fields}})
 		}
+	case name == "ZbStatus0":
+		b.result(map[string]any{name: map[string]any{"Device": "0x0000", "IEEEAddr": Coordinator}})
+	case name == "ZbBindState":
+		b.listBindings(payload)
+	case name == "ZbBind" || name == "ZbUnbind":
+		b.bind(name, payload)
 	case name == "ZbProbe":
 		b.mu.Lock()
 		device := b.find(payload)
@@ -445,6 +457,9 @@ type sendRequest struct {
 	Send   any
 	Read   any
 	Write  map[string]any
+	// Reports a device sends by itself.
+	ReadConfig []int
+	Config     map[string]Reporting
 
 	Endpoint, Cluster int
 }
@@ -459,7 +474,7 @@ func (b *Bridge) deliver(device *Device, request sendRequest, quiet bool) {
 		b.write(device, key, value)
 		return
 	}
-	if b.groupCommand(device, request) {
+	if b.reportingCommand(device, request) || b.groupCommand(device, request) {
 		return
 	}
 	b.mu.Lock()

@@ -19,6 +19,7 @@ templ DevicePage(meta PageMeta, view DetailView) {
 		@probeDialog(view)
 		@attributeDialog(view, state.ReadAttribute, "Read attribute", "Read")
 		@attributeDialog(view, state.WriteAttribute, "Write attribute", "Write")
+		@reportingDialogs(view)
 		@removeDialog(view)
 		@lightDialog(view)
 		if view.KNX != nil {
@@ -131,6 +132,8 @@ templ deviceLive(view DetailView) {
 				@knxPanel(view.Device, *view.KNX)
 			}
 			@attributesPanel(view)
+			@reportingPanel(view)
+			@bindingsPanel(view)
 			@endpointsPanel(view)
 		}
 	</div>

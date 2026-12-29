@@ -56,6 +56,11 @@ type Commands interface {
 	SetLight(id string, light int) error
 	ReadAttribute(id string, target tasmota.Target) error
 	WriteAttribute(id string, write tasmota.Write) error
+	ReadReporting(id string) error
+	SetReporting(id string, r tasmota.Reporting) error
+	ReadBindings(id string) error
+	Bind(id string, b tasmota.Binding) error
+	Unbind(id string, b tasmota.Binding) error
 	Remove(id string) error
 	CreateGroup(id int, name string) error
 	RenameGroup(id int, name string) error
@@ -148,6 +153,17 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /devices/{device}/attributes/write", h.attributeForm(true))
 	mux.HandleFunc("POST /devices/{device}/attributes/read", h.deviceAction(state.ReadAttribute, h.readAttribute))
 	mux.HandleFunc("POST /devices/{device}/attributes/write", h.deviceAction(state.WriteAttribute, h.writeAttribute))
+	mux.HandleFunc("GET /devices/{device}/reporting/edit", h.reportingForm)
+	mux.HandleFunc("POST /devices/{device}/reporting/read", h.deviceAction(state.ReadReporting, func(id string, _ url.Values) error {
+		return h.Commands.ReadReporting(id)
+	}))
+	mux.HandleFunc("POST /devices/{device}/reporting", h.deviceAction(state.SetReporting, h.setReporting))
+	mux.HandleFunc("GET /devices/{device}/bindings/add", h.bindForm)
+	mux.HandleFunc("POST /devices/{device}/bindings/read", h.deviceAction(state.ReadBindings, func(id string, _ url.Values) error {
+		return h.Commands.ReadBindings(id)
+	}))
+	mux.HandleFunc("POST /devices/{device}/bindings", h.deviceAction(state.Bind, h.bind))
+	mux.HandleFunc("POST /devices/{device}/bindings/remove", h.deviceAction(state.Unbind, h.unbind))
 	mux.HandleFunc("POST /devices/{device}/remove", h.deviceAction(state.Remove, func(id string, _ url.Values) error {
 		return h.Commands.Remove(id)
 	}))

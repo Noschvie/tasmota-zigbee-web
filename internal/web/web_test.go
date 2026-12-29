@@ -74,6 +74,31 @@ func (f *fakeCommands) WriteAttribute(id string, write tasmota.Write) error {
 	return f.err
 }
 
+func (f *fakeCommands) ReadReporting(id string) error {
+	f.calls = append(f.calls, id+" read reporting")
+	return f.err
+}
+
+func (f *fakeCommands) SetReporting(id string, r tasmota.Reporting) error {
+	f.calls = append(f.calls, id+" "+r.Command("0xE1A7").Payload)
+	return f.err
+}
+
+func (f *fakeCommands) ReadBindings(id string) error {
+	f.calls = append(f.calls, id+" read bindings")
+	return f.err
+}
+
+func (f *fakeCommands) Bind(id string, b tasmota.Binding) error {
+	f.calls = append(f.calls, fmt.Sprintf("%s bind %+v", id, b))
+	return f.err
+}
+
+func (f *fakeCommands) Unbind(id string, b tasmota.Binding) error {
+	f.calls = append(f.calls, fmt.Sprintf("%s unbind %+v", id, b))
+	return f.err
+}
+
 func (f *fakeCommands) Remove(id string) error {
 	f.calls = append(f.calls, id+" remove")
 	return f.err

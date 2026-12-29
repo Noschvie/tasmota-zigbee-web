@@ -44,6 +44,8 @@ type Bridge struct {
 	// Options are Tasmota options that are on and not supported ("SetOption83").
 	Options []string
 	Pairing Pairing
+	// IEEEAddress is its address in the Zigbee network; empty while unknown.
+	IEEEAddress string
 }
 
 // Pairing says whether new devices can join.
@@ -87,6 +89,12 @@ const (
 	// The next two are about any attribute of a device.
 	ReadAttribute  CommandKind = "read-attribute"
 	WriteAttribute CommandKind = "write-attribute"
+	// The next ones are about the reports and bindings a device keeps.
+	ReadReporting CommandKind = "read-reporting"
+	SetReporting  CommandKind = "set-reporting"
+	ReadBindings  CommandKind = "read-bindings"
+	Bind          CommandKind = "bind"
+	Unbind        CommandKind = "unbind"
 	// The others are commands for groups.
 	AddMembers   CommandKind = "add-members"
 	RemoveMember CommandKind = "remove-member"
@@ -160,7 +168,12 @@ type Device struct {
 	LinkQuality *int
 	Light       *int // light type, see tasmota.DeviceReport
 	Reachable   *bool
-	Command     CommandStatus
+	// Reporting is what the device said about its reports, sorted by target.
+	// Never change it, it is shared.
+	Reporting []Reporting
+	// Bindings is nil until they have been read. Never change it, it is shared.
+	Bindings *Bindings
+	Command  CommandStatus
 	// Revision grows with every change that affects how the device is shown,
 	// so a browser can drop a late answer that is older than what it shows.
 	Revision uint64
@@ -280,7 +293,7 @@ func (s *Store) UpdateBridge(change func(*Bridge)) {
 
 func equal(a, b Bridge) bool {
 	options := slices.Equal(a.Options, b.Options)
-	return options && a.Name == b.Name && a.DeviceName == b.DeviceName && a.Network == b.Network && a.BrokerConnected == b.BrokerConnected && a.BrokerError == b.BrokerError &&
+	return options && a.Name == b.Name && a.DeviceName == b.DeviceName && a.Network == b.Network && a.IEEEAddress == b.IEEEAddress && a.BrokerConnected == b.BrokerConnected && a.BrokerError == b.BrokerError &&
 		a.Presence == b.Presence && a.Ready == b.Ready && a.Problem == b.Problem
 }
 
@@ -535,7 +548,7 @@ func sameDevice(a, b Device) bool {
 	return a.ID == b.ID && a.ShortAddress == b.ShortAddress && a.IEEEAddress == b.IEEEAddress && a.Name == b.Name &&
 		a.Model == b.Model && a.Manufacturer == b.Manufacturer && sameValue(a.Power, b.Power) &&
 		sameValue(a.Dimmer, b.Dimmer) && sameValue(a.CT, b.CT) && slices.EqualFunc(a.Endpoints, b.Endpoints, sameEndpoint) &&
-		slices.Equal(a.Values, b.Values) &&
+		slices.Equal(a.Values, b.Values) && slices.Equal(a.Reporting, b.Reporting) && a.Bindings == b.Bindings &&
 		sameValue(a.Light, b.Light) && sameValue(a.LinkQuality, b.LinkQuality) && sameValue(a.Reachable, b.Reachable)
 }
 

@@ -95,7 +95,7 @@ func TestAttributeActions(t *testing.T) {
 func TestDeviceSections(t *testing.T) {
 	handler, _, _, _ := setup(t, "")
 	body := get(handler, lampPath).Body.String()
-	for _, key := range []string{"attributes", "endpoints"} {
+	for _, key := range []string{"attributes", "reporting", "bindings", "endpoints"} {
 		contains(t, body, `data-section="`+key+`"`, `data-toggle="`+key+`"`, `aria-controls="`+key+`-body"`, `id="`+key+`-body"`)
 	}
 	contains(t, body, "device-heading", `aria-label="Status"`)
