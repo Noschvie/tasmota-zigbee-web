@@ -58,6 +58,20 @@ func main() {
 	}
 	bridge.SetOption("DeviceName", "Zigbee Bridge Hallway")
 	bridge.Delay = 600 * time.Millisecond
+	bridge.SetNeighbors("0x0000",
+		simbridge.Neighbor{Short: "0xE1A7", Type: "Router", Relation: "Child", Quality: 142},
+		simbridge.Neighbor{Short: "0x5A10", Type: "Router", Relation: "Sibling", Quality: 71},
+		simbridge.Neighbor{Short: "0x2916", Type: "Device", Relation: "Child", Quality: 116})
+	bridge.SetNeighbors("0xE1A7",
+		simbridge.Neighbor{Short: "0x0000", Type: "Coordinator", Relation: "Parent", Quality: 128},
+		simbridge.Neighbor{Short: "0x5A10", Type: "Router", Relation: "Sibling", Quality: 134},
+		simbridge.Neighbor{Short: "0x4C21", Type: "Router", Relation: "Sibling", Quality: 38})
+	bridge.SetNeighbors("0x5A10",
+		simbridge.Neighbor{Short: "0x0000", Type: "Coordinator", Relation: "None", Quality: 66},
+		simbridge.Neighbor{Short: "0xE1A7", Type: "Router", Relation: "Sibling", Quality: 121},
+		simbridge.Neighbor{Short: "0x3B07", Type: "Device", Relation: "Child", Quality: 64},
+		simbridge.Neighbor{Short: "0x4C21", Type: "Router", Relation: "Child", Quality: 88},
+		simbridge.Neighbor{Short: "0x77F2", Type: "Device", Relation: "Child", Quality: 31}) // forgotten by the bridge
 	bridge.OnOpen = func() { // someone resets a new lamp
 		time.Sleep(3 * time.Second)
 		dark, dim := 0, 254

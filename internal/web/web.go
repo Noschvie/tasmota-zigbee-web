@@ -75,6 +75,7 @@ type Commands interface {
 	RecallScene(id, scene int) error
 	RemoveScene(id, scene int) error
 	ReadGroups() error
+	ReadMap() error
 	PermitJoin(open bool) error
 	Refresh() error
 	Stats() commands.Stats
@@ -129,6 +130,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /{$}", h.devices)
 	mux.HandleFunc("GET /devices/{device}", h.device)
 	mux.HandleFunc("GET /pairing", h.pairing)
+	mux.HandleFunc("GET /map", h.networkMap)
 	mux.HandleFunc("GET /service", h.service)
 	mux.HandleFunc("POST /devices/{device}/power", h.deviceAction(state.Power, func(id string, form url.Values) error {
 		power, ok := tasmota.ParsePower(form.Get("power"))
@@ -173,6 +175,7 @@ func NewHandler(deps Dependencies) http.Handler {
 		mux.HandleFunc("GET /knx/datapoints", h.knxDatapoints)
 		mux.HandleFunc("POST /devices/{device}/knx", h.setKNX)
 	}
+	mux.HandleFunc("POST /map", h.readMap)
 	mux.HandleFunc("POST /pairing", h.permitJoin)
 	mux.HandleFunc("POST /refresh", h.refresh)
 	return securityHeaders(withBasePath(h.BasePath, mount(h.BasePath, mux, http.HandlerFunc(h.healthz))))

@@ -344,8 +344,16 @@ document.addEventListener("click", (event) => {
 		used = "";
 	};
 
+	// The network map is replaced as a whole, but stays where it was moved to.
+	let mapScroll = 0;
+	document.addEventListener("scroll", (event) => {
+		if (event.target.id === "map-scroll") mapScroll = event.target.scrollLeft;
+	}, true);
+
 	// After every update of the page, by the stream or by an answer.
 	const applied = () => {
+		const map = document.getElementById("map-scroll");
+		if (map && map.scrollLeft !== mapScroll) map.scrollLeft = mapScroll;
 		const title = region()?.dataset.title;
 		if (title) {
 			document.title = `${title} · Tasmota Zigbee`;

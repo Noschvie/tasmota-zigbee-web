@@ -169,6 +169,11 @@ func (f *fakeCommands) ReadGroups() error {
 	return f.err
 }
 
+func (f *fakeCommands) ReadMap() error {
+	f.calls = append(f.calls, "read map")
+	return f.err
+}
+
 func (f *fakeCommands) PermitJoin(open bool) error {
 	f.calls = append(f.calls, fmt.Sprint("join ", open))
 	return f.err

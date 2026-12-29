@@ -372,7 +372,7 @@ dialog.drawer[open] { display: flex; flex-direction: column; }
 	font-size: var(--fs-icon-lg);
 	cursor: pointer;
 }
-.dr > nav { display: flex; min-height: calc(4 * 44px); flex: 1; flex-direction: column; gap: 2px; margin: 12px -4px 0; padding: 0 4px; overflow: auto; }
+.dr > nav { display: flex; min-height: calc(5 * 44px); flex: 1; flex-direction: column; gap: 2px; margin: 12px -4px 0; padding: 0 4px; overflow: auto; }
 .dr .dr-item {
 	display: flex;
 	width: 100%;
@@ -840,6 +840,35 @@ a.device-name { color: var(--accent-fg); }
 .check-list label { display: flex; min-height: var(--ctl); align-items: center; gap: 10px; padding: 6px 12px; cursor: pointer; }
 .check-list input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--accent); }
 .fields p { margin: 0; }
+
+/* Network map: the drawing has its size in pixels and scrolls sideways */
+.map-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 12px; color: var(--muted); font-size: var(--fs-small); }
+.legend-item { display: inline-flex; align-items: center; gap: 7px; }
+.map-scroll { margin-bottom: 12px; overflow-x: auto; overscroll-behavior-x: contain; }
+.map { display: block; }
+.map-link { fill: none; stroke: var(--subtle); stroke-width: 1; }
+.map-link.main { stroke-width: 2.5; }
+.map-link.good { stroke: var(--good); }
+.map-link.fair { stroke: var(--warn); }
+.map-link.weak { stroke: var(--bad); stroke-dasharray: 6 4; }
+.map-node rect { fill: var(--surface); stroke: var(--control-border); }
+.map-node.bridge rect { fill: var(--accent-soft); stroke: var(--accent); }
+.map-node.lost rect { stroke-dasharray: 4 3; }
+.map-node text, .map-signal { fill: var(--muted); font-size: var(--fs-badge); }
+.map-node .map-label { fill: var(--ink); font-size: var(--fs-small); font-weight: 600; }
+.map a .map-label { fill: var(--accent-fg); }
+.map .map-signal { fill: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.map a:focus-visible { outline: none; }
+.map a:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+@media (hover: hover) { .map a:hover rect { fill: var(--surface-soft); } }
+.map-table tbody th { background: none; color: inherit; font-size: var(--fs-meta); letter-spacing: normal; vertical-align: top; white-space: normal; }
+.map-table tr:last-child td, .map-table tbody th { border-bottom: 1px solid var(--line); }
+.map-table tbody:last-child tr:last-child > * { border-bottom: 0; }
+.map-note { margin: 0; padding: 0 17px 12px; color: var(--muted); font-size: var(--fs-meta); }
+@media (max-width: 44.99rem) { .map-table thead th { white-space: normal; } }
+.signal.good { color: var(--good); }
+.signal.fair { color: var(--warn); }
+.signal.weak { color: var(--bad); }
 
 .pairing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .pairing > div:first-child { flex: 1 1 280px; }
