@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import "strconv"
+
+templ PairingPage(meta PageMeta, view PairingView) {
+	@Layout(meta, view.Bridge) {
+		<div class="page-heading">
+			<div>
+				<h1>Pairing</h1>
+				<p class="subtitle">Add new devices to the Zigbee network.</p>
+			</div>
+		</div>
+		@pairingLive(view)
+	}
+}
+
+templ pairingLive(view PairingView) {
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+		@bridgeNotices(view.Bridge)
+		<section class="panel pairing" aria-label="Network">
+			<div>
+				if view.Open {
+					<div class="card-value"><span class="inline-status"><span class="status-indicator" aria-hidden="true"></span>Open for new devices</span></div>
+					<p class="hint">Start pairing at the device now. The network closes in <span class="countdown" data-countdown={ strconv.Itoa(view.SecondsLeft) }>{ strconv.Itoa(view.SecondsLeft) } s</span>.</p>
+				} else {
+					<div class="card-value"><span class="inline-status"><span class="status-indicator muted" aria-hidden="true"></span>Closed</span></div>
+					<p class="hint">Open the network for 60 seconds, then start pairing at the device, usually by a reset.</p>
+				}
+			</div>
+			<div class="heading-actions">
+				if view.Running {
+					<span class="command-state" role="status">Running…</span>
+				} else if view.Error != "" {
+					<span class="command-state failed" role="alert">{ view.Error }</span>
+				}
+				<form hx-post={ string(appURL(ctx, "/pairing")) } hx-target="#live" hx-swap="outerHTML">
+					if view.Open {
+						<button class="button secondary" type="submit" id="pairing" name="pairing" value="close" disabled?={ view.Locked }>Close now</button>
+					} else {
+						<button class="button" type="submit" id="pairing" name="pairing" value="open" disabled?={ view.Locked }>Open for 60 s</button>
+					}
+				</form>
+			</div>
+		</section>
+		<section class="panel table-panel" aria-label="Found devices">
+			<div class="panel-heading"><h2>Found devices</h2></div>
+			if len(view.Found) == 0 {
+				<p class="empty-hint">
+					if view.Open {
+						Waiting for devices…
+					} else {
+						Devices that join appear here.
+					}
+				</p>
+			} else {
+				<div class="table-scroll">
+					<table class="device-table">
+						<thead>
+							<tr>
+								<th>DEVICE</th>
+								<th>ADDRESS</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, device := range view.Found {
+								<tr>
+									<td>
+										<a class="device-name" id={ "open-" + device.ID } href={ appURL(ctx, device.Path()) }>{ device.Label }</a>
+										if device.Model != "" {
+											<span class="cell-sub">{ device.Model }</span>
+										} else {
+											<span class="cell-sub">Reading details…</span>
+										}
+									</td>
+									<td class="device-address">
+										{ device.ShortAddress }
+										<span class="cell-sub">{ device.IEEEAddress }</span>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+	</div>
+}

@@ -250,3 +250,27 @@ func TestUserCommandsGoFirst(t *testing.T) {
 		t.Errorf("order = %v", order)
 	}
 }
+
+func TestStats(t *testing.T) {
+	f := start(t)
+	f.eventually(t, "idle", func() bool { stats := f.Stats(); return !stats.Reading && stats.Running == "" })
+	before := f.Stats()
+	if before.LastMessage.IsZero() || before.LastAnswer.IsZero() || before.Failed != 0 {
+		t.Errorf("before: %+v", before)
+	}
+	if err := f.Power(quiet, tasmota.PowerOn); err != nil {
+		t.Fatal(err)
+	}
+	f.eventually(t, "running", func() bool { return f.Stats().Running == "ZbSend" })
+	f.eventually(t, "failure", func() bool { return f.Stats().Failed == 1 })
+	if after := f.Stats(); after.LastFailure.Command != "ZbSend" || after.LastFailure.Error != ErrTimeout.Error() || after.LastFailure.At.IsZero() {
+		t.Errorf("after: %+v", after)
+	}
+	if err := f.Refresh(); err != nil || !f.Stats().Reading {
+		t.Errorf("refresh: %v, %+v", err, f.Stats())
+	}
+	f.eventually(t, "read again", func() bool { return !f.Stats().Reading })
+	if again := f.Stats(); again.Succeeded <= before.Succeeded {
+		t.Errorf("again: %+v", again)
+	}
+}

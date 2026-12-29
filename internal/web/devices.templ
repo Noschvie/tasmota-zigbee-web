@@ -11,7 +11,6 @@ templ DevicesPage(meta PageMeta, view DevicesView) {
 				<p class="subtitle">Zigbee devices of the bridge { view.Bridge.Name }.</p>
 			</div>
 		</div>
-		<div class="notice warning" role="alert" data-live-lost hidden><strong>Live updates interrupted</strong>The page shows the last known state and reconnects by itself.</div>
 		@devicesLive(view)
 	}
 }
@@ -19,13 +18,8 @@ templ DevicesPage(meta PageMeta, view DevicesView) {
 // devicesLive is everything on the page that depends on the state (event
 // "snapshot").
 templ devicesLive(view DevicesView) {
-	<div id="live" class="panel-region">
-		if view.Bridge.NoticeTitle != "" {
-			<div class="notice" role="alert"><strong>{ view.Bridge.NoticeTitle }</strong>{ view.Bridge.NoticeText }</div>
-		}
-		if view.Bridge.OptionsText != "" {
-			<div class="notice warning" role="alert"><strong>Unsupported Tasmota options</strong>{ view.Bridge.OptionsText }</div>
-		}
+	<div id={ liveID } class="panel-region list" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+		@bridgeNotices(view.Bridge)
 		<section class="panel table-panel" aria-label="Devices">
 			<p class="empty-hint">{ view.EmptyText() }</p>
 			<div class="table-scroll">
@@ -54,7 +48,11 @@ templ devicesLive(view DevicesView) {
 templ deviceRow(device DeviceView) {
 	<tr id={ device.RowID() } data-device data-revision={ device.Revision } data-sort={ device.SortKey }>
 		<td>
-			<span class="device-name">{ device.Label }</span>
+			if device.IEEEAddress != "" {
+				<a class="device-name" id={ "open-" + device.ID } href={ appURL(ctx, device.Path()) }>{ device.Label }</a>
+			} else {
+				<span class="device-name">{ device.Label }</span>
+			}
 			if device.Model != "" {
 				<span class="cell-sub">{ device.Model }</span>
 			}
@@ -69,23 +67,33 @@ templ deviceRow(device DeviceView) {
 			if device.IEEEAddress == "" {
 				<span class="command-state">Waiting for device details</span>
 			} else {
-				<form class="power" hx-post={ string(appURL(ctx, device.PowerPath())) } hx-target="closest tr" hx-swap="outerHTML" hx-disabled-elt="find button">
-					<input type="hidden" name="csrf_token" value={ device.CSRFToken }/>
-					<span class="segmented" role="group" aria-label={ "Power of " + device.Label }>
-						<button class="segment" type="submit" name="power" value="off" aria-pressed={ device.Pressed(false) } disabled?={ device.Locked }>Off</button>
-						<button class="segment" type="submit" name="power" value="on" aria-pressed={ device.Pressed(true) } disabled?={ device.Locked }>On</button>
-					</span>
+				<div class="power">
+					if device.Switchable {
+						@powerSwitch(device, "closest tr")
+					}
 					if device.Running {
 						<span class="command-state" role="status">Running…</span>
-					} else if device.Error != "" {
-						<span class="command-state failed" role="alert">{ device.Error }</span>
+					} else if device.PowerProblem() != "" {
+						<span class="command-state failed" role="alert">{ device.PowerProblem() }</span>
+					} else if !device.Switchable {
+						<span class="command-state">Not switchable</span>
 					} else if device.Power == nil {
 						<span class="command-state">Not reported yet</span>
 					}
-				</form>
+				</div>
 			}
 		</td>
 	</tr>
+}
+
+// powerSwitch is Off | On with the last reported value pressed.
+templ powerSwitch(device DeviceView, target string) {
+	<form hx-post={ string(appURL(ctx, device.Path("power"))) } hx-target={ target } hx-swap="outerHTML" hx-disabled-elt="find button">
+		<span class="segmented" role="group" aria-label={ "Power of " + device.Label }>
+			<button class="segment" type="submit" id={ "off-" + device.ID } name="power" value="off" aria-pressed={ device.Pressed(false) } disabled?={ device.Locked }>Off</button>
+			<button class="segment" type="submit" id={ "on-" + device.ID } name="power" value="on" aria-pressed={ device.Pressed(true) } disabled?={ device.Locked }>On</button>
+		</span>
+	</form>
 }
 
 // missingRow replaces the row of a device that no longer exists.

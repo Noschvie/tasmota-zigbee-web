@@ -119,3 +119,28 @@ func TestClustersFollowTheIEEEAddress(t *testing.T) {
 		t.Error("Clusters does not return a copy")
 	}
 }
+
+// Every change grows the revision, so that a browser can tell which of two
+// answers is newer, also after a restart.
+func TestRevision(t *testing.T) {
+	s := New("bridge", nil, nil)
+	last := s.Snapshot().Revision
+	if last < 1e12 {
+		t.Errorf("revision starts at %d", last)
+	}
+	for name, change := range map[string]func(){
+		"bridge":  func() { s.UpdateBridge(func(b *Bridge) { b.Ready = !b.Ready }) },
+		"pairing": func() { s.BeginPairingCommand() },
+		"removed": func() {
+			s.SetDeviceList([]tasmota.DeviceRef{{ShortAddress: "0xE1A7"}})
+			last = s.Snapshot().Revision
+			s.SetDeviceList(nil)
+		},
+	} {
+		change()
+		if now := s.Snapshot().Revision; now <= last {
+			t.Errorf("%s: revision %d after %d", name, now, last)
+		}
+		last = s.Snapshot().Revision
+	}
+}

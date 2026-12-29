@@ -83,7 +83,10 @@ document.addEventListener("click", (event) => {
 		if (dialog instanceof HTMLDialogElement && typeof dialog.showModal === "function") {
 			event.preventDefault();
 			for (const menu of document.querySelectorAll("details[data-menu][open]")) menu.open = false;
+			for (const error of dialog.querySelectorAll(".dialog-error")) error.textContent = "";
+			for (const input of dialog.querySelectorAll("[data-initial]")) input.value = opener.dataset.value ?? "";
 			dialog.showModal();
+			dialog.querySelector("[data-initial]")?.select();
 		}
 		return;
 	}
@@ -95,10 +98,13 @@ document.addEventListener("click", (event) => {
 });
 
 // Live data: one EventSource per page. The server sends finished HTML:
-//   snapshot        the whole live region, first after every connection
-//   device          one table row (id "device-…"), new or changed
+//   snapshot        the live region of the page (id "live"), first after every
+//                   connection and then whenever it has changed
+//   device          one row of the device list (id "device-…"), new or changed
 //   device-removed  the id of a row
 //   bridge          the segments of the status bar
+// Regions and rows carry a revision: an older one never replaces a newer one.
+// Controls have ids, so the focus finds them again after an update.
 // The browser reconnects by itself after a connection loss, but gives up when
 // a proxy answers with an error (e.g. 502 while the server restarts); then
 // the stream is opened again here.
@@ -112,40 +118,58 @@ document.addEventListener("click", (event) => {
 		if (notice) notice.hidden = connected;
 	};
 
-	const revision = (row) => Number(row?.dataset.revision) || 0;
+	const revision = (element) => Number(element?.dataset.revision) || 0;
+	const region = () => document.getElementById("live");
 
-	// Replaces an element and keeps the keyboard focus on the same button.
+	// Replaces an element and keeps the keyboard focus on the same control.
 	const replace = (target, element) => {
 		const active = document.activeElement;
-		const row = target.contains(active) ? active.closest("[data-device]") : null;
-		const value = row ? active.value : "";
+		const id = target.contains(active) ? active.id : "";
 		target.replaceWith(element);
 		window.htmx.process(element);
-		if (row) {
-			const next = document.getElementById(row.id);
-			next?.querySelector(`button[value="${CSS.escape(value)}"]:enabled`)?.focus();
-		}
+		if (id) document.getElementById(id)?.focus({ preventScroll: true });
+		applied();
 	};
 
-	// A running command locks its buttons, which takes the focus away. It goes
-	// back to the pressed button with the result, unless it moved on meanwhile.
-	let pressed = null;
-	document.addEventListener("htmx:beforeRequest", (event) => {
-		const button = event.detail.requestConfig?.triggeringEvent?.submitter;
-		const row = button?.closest("[data-device]");
-		if (row) pressed = { id: row.id, value: button.value };
-	});
+	// A running command locks its control, which takes the focus away. It goes
+	// back to the control with the result, unless it moved on meanwhile.
+	let used = "";
 	const restoreFocus = () => {
-		if (!pressed) return;
-		if (document.activeElement && document.activeElement !== document.body) {
-			if (!document.activeElement.disabled) pressed = null;
+		if (!used || document.querySelector("dialog[open]")) return;
+		const active = document.activeElement;
+		// An element of a dialog that was just closed keeps the focus for a moment.
+		if (active && active !== document.body && !active.closest("dialog")) {
+			if (!active.disabled) used = "";
 			return;
 		}
-		const button = document.getElementById(pressed.id)?.querySelector(`button[value="${CSS.escape(pressed.value)}"]:enabled`);
-		if (!button) return;
-		button.focus({ preventScroll: true });
-		pressed = null;
+		const control = document.getElementById(used);
+		if (!control || control.disabled) return;
+		control.focus({ preventScroll: true });
+		used = "";
 	};
+
+	// After every update of the page, by the stream or by an answer.
+	const applied = () => {
+		const title = region()?.dataset.title;
+		if (title) {
+			document.title = `${title} · Tasmota Zigbee`;
+			const heading = document.querySelector(".ph-title");
+			if (heading) heading.textContent = title;
+		}
+		countDown();
+		restoreFocus();
+	};
+
+	// Countdown: the server says how many seconds are left, the clock of the
+	// browser may be wrong.
+	const deadlines = new WeakMap();
+	const countDown = () => {
+		for (const element of document.querySelectorAll("[data-countdown]")) {
+			if (!deadlines.has(element)) deadlines.set(element, performance.now() + 1000 * Number(element.dataset.countdown));
+			element.textContent = `${Math.max(0, Math.ceil((deadlines.get(element) - performance.now()) / 1000))} s`;
+		}
+	};
+	setInterval(countDown, 500);
 
 	const parse = (html) => {
 		const template = document.createElement("template");
@@ -153,12 +177,85 @@ document.addEventListener("click", (event) => {
 		return template.content.firstElementChild;
 	};
 
+	// While a slider is moved, or an answer is on its way, the region stays as
+	// it is; the last update is applied afterwards.
+	const settle = 700; // longer than the delay of the sliders (hx-trigger)
+	let dragging = false;
+	let busyUntil = 0;
+	let requests = 0;
+	let waiting = null;
+	const held = () => dragging || requests > 0 || performance.now() < busyUntil;
+	const showRegion = (element) => {
+		if (held()) {
+			waiting = element;
+			return;
+		}
+		waiting = null;
+		const old = region();
+		if (old && element && revision(element) >= revision(old)) replace(old, element);
+	};
+	const release = () => {
+		if (waiting && !held()) showRegion(waiting);
+	};
+	const hold = () => {
+		busyUntil = performance.now() + settle;
+		setTimeout(release, settle + 20);
+	};
+	const isSlider = (target) => target instanceof HTMLInputElement && target.type === "range";
+
+	document.addEventListener("pointerdown", (event) => {
+		if (isSlider(event.target) && !event.target.disabled) dragging = true;
+	});
+	for (const name of ["pointerup", "pointercancel"]) {
+		document.addEventListener(name, () => {
+			if (!dragging) return;
+			dragging = false;
+			hold();
+		});
+	}
+
+	// The words of SliderView.Text (views.go).
+	const sliderText = (slider) => {
+		const value = Number(slider.value);
+		return slider.id === "color-temperature" ? `${Math.round(1e5 / value) * 10} K (${value} mired)` : `${value} %`;
+	};
+	document.addEventListener("input", (event) => {
+		const slider = event.target;
+		if (!isSlider(slider)) return;
+		hold();
+		const text = sliderText(slider);
+		slider.setAttribute("aria-valuetext", text);
+		const output = slider.closest(".control")?.querySelector("output");
+		if (output) output.textContent = text;
+	});
+
+	document.addEventListener("htmx:configRequest", (event) => {
+		event.detail.parameters.csrf_token = region()?.dataset.csrf ?? "";
+	});
+	document.addEventListener("htmx:beforeRequest", (event) => {
+		requests++;
+		const control = event.detail.requestConfig?.triggeringEvent?.submitter ?? event.detail.elt;
+		if (control?.id && !control.closest("dialog")) used = control.id;
+	});
+	// On the document, because the element that sent the request may be gone:
+	// htmx then triggers the event there.
+	document.addEventListener("htmx:afterRequest", (event) => {
+		requests = Math.max(0, requests - 1);
+		busyUntil = 0;
+		const dialog = event.detail.elt?.closest?.("dialog");
+		if (dialog && event.detail.successful) {
+			used = document.querySelector(`[data-dialog="${dialog.id}"]`)?.id ?? "";
+			dialog.close();
+		}
+		release();
+		applied();
+	});
+
 	const showDevice = (row) => {
 		if (!row) return;
 		const old = document.getElementById(row.id);
 		if (old) {
 			if (revision(row) >= revision(old)) replace(old, row);
-			restoreFocus();
 			return;
 		}
 		const rows = document.querySelector("[data-device-rows]");
@@ -187,10 +284,7 @@ document.addEventListener("click", (event) => {
 			}
 		});
 		source.addEventListener("snapshot", (event) => {
-			const region = document.getElementById("live");
-			const element = parse(event.data);
-			if (region && element) replace(region, element);
-			restoreFocus();
+			showRegion(parse(event.data));
 			showConnection(true);
 		});
 		source.addEventListener("device", (event) => showDevice(parse(event.data)));
@@ -207,10 +301,10 @@ document.addEventListener("click", (event) => {
 	window.addEventListener("pagehide", close);
 
 	// The answer to a click says "running", but the result may already have
-	// arrived on the stream: an older row never replaces a newer one.
+	// arrived on the stream.
 	document.addEventListener("htmx:beforeSwap", (event) => {
 		const { target, serverResponse } = event.detail;
-		if (!target?.matches?.("[data-device]")) return;
+		if (!target?.dataset?.revision) return; // the error line of a dialog
 		const current = document.getElementById(target.id);
 		if (!current || revision(parse(serverResponse)) < revision(current)) event.detail.shouldSwap = false;
 	});

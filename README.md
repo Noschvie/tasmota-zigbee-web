@@ -3,9 +3,17 @@
 Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee Bridge Pro. It needs neither
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
-**Status: phase 2.** The page lists the devices, follows their state live and switches them on and off. The program can
-also set brightness and color temperature, rename, probe and pair devices, but the pages for that follow, as does the
-sign-in with Keycloak. Until the sign-in exists, run it **only in a trusted network**.
+**Status: phase 3.** All functions of the first version can be used in the browser. The sign-in with Keycloak follows;
+until then, run it **only in a trusted network**.
+
+| Page | Content |
+|---|---|
+| Devices | All devices with their state and a power switch |
+| Device | Power, brightness, color temperature, name, addresses, endpoints and clusters, probe |
+| Pairing | Opens the network for 60 seconds and lists the devices that join |
+| Service | State of broker and bridge, running and failed commands |
+
+All pages follow the bridge live.
 
 ## Start
 
@@ -40,14 +48,15 @@ The bridge must use the default message format. If one of the `SetOption` 4, 83,
 A reverse proxy must not buffer `/events` and needs a read timeout of more than 15 seconds there. `GET /healthz`
 answers `200` as long as the program runs, also without the broker.
 
-## How switching works
+## How commands work
 
 A command counts as successful when the device reports the new value, not when the bridge accepts it. Until then the
-buttons are locked, and they always show the last reported value. Without a report within 7 seconds the page says that
+controls are locked, and they always show the last reported value. Without a report within 7 seconds the page says that
 the device did not answer. Commands are sent one at a time and never later, after a reconnect.
 
 The bridge reports the clusters of a device only while pairing and on a probe. They are kept in `clusters.json` in
-`DATA_DIR`. A probe never runs by itself: with `SetOption110 0`, the default, it also sets up bindings and reporting.
+`DATA_DIR`. The page of a device offers the controls that match its clusters and reported values. A probe never runs by
+itself: with `SetOption110 0`, the default, it also sets up bindings and reporting.
 
 ## Development
 

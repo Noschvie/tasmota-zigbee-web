@@ -42,6 +42,8 @@ type Bridge struct {
 	Topic string
 	// Delay is the time a device needs to answer.
 	Delay time.Duration
+	// OnOpen is called when the network was opened; nil is allowed.
+	OnOpen func()
 
 	server  *mochi.Server
 	address string
@@ -197,6 +199,9 @@ func (b *Bridge) permitJoin(open bool) {
 	}
 	b.closing = time.AfterFunc(b.window, func() { b.permitJoin(false) })
 	b.state(map[string]any{"Status": 21, "Message": "Enable Pairing mode for 60 seconds"})
+	if b.OnOpen != nil {
+		go b.OnOpen()
+	}
 }
 
 // Publish sends any message as the bridge; kind is stat or tele.

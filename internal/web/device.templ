@@ -1,0 +1,239 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
+)
+
+templ DevicePage(meta PageMeta, view DetailView) {
+	@Layout(meta, view.Bridge) {
+		@deviceLive(view)
+		// The dialogs are outside the live region, so an update never
+		// interrupts typing.
+		@renameDialog(view)
+		@probeDialog(view)
+	}
+}
+
+// deviceLive is the whole content of the page except the dialogs.
+templ deviceLive(view DetailView) {
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken } data-title={ view.Title() }>
+		<nav class="crumbs" aria-label="Breadcrumb">
+			<a id="crumb-devices" href={ appURL(ctx, "/") }>Devices</a>
+			<span class="crumb-separator" aria-hidden="true">/</span>
+			<span aria-current="page">{ view.Title() }</span>
+		</nav>
+		<div class="page-heading">
+			<div>
+				<h1>{ view.Title() }</h1>
+				if view.Device.Model != "" {
+					<p class="subtitle">{ view.Device.Model }</p>
+				}
+			</div>
+			if view.Known {
+				<div class="heading-actions">
+					<button class="button secondary" type="button" id="rename" data-dialog="rename-dialog" data-value={ view.Device.Name } disabled?={ view.Device.Locked }>Rename</button>
+					<button class="button secondary" type="button" id="refresh" hx-post={ string(appURL(ctx, view.Device.Path("refresh"))) } hx-target="#live" hx-swap="outerHTML" disabled?={ view.Device.Locked }>Refresh</button>
+				</div>
+			}
+		</div>
+		@bridgeNotices(view.Bridge)
+		if !view.Known {
+			<div class="notice warning" role="alert"><strong>Unknown device</strong>The bridge has no device with this address. It appears here as soon as the bridge reports it.</div>
+		} else {
+			if view.Device.Error != "" && (view.Device.Kind == state.Name || view.Device.Kind == state.Refresh) {
+				<div class="notice" role="alert"><strong>{ actionFailed(view.Device.Kind) }</strong>{ view.Device.Error }</div>
+			}
+			<div class="panel-grid">
+				<section class="panel" aria-label="Control">
+					<h2>Control</h2>
+					<div class="controls">
+						if view.Device.Switchable {
+							<div class="control">
+								<span class="control-label">Power</span>
+								@powerSwitch(view.Device, "#live")
+								@controlState(view.Device, state.Power, view.Device.Power != nil)
+							</div>
+						}
+						if view.Brightness != nil {
+							@slider(view.Device, *view.Brightness)
+						}
+						if view.ColorTemp != nil {
+							@slider(view.Device, *view.ColorTemp)
+						}
+						if !view.Device.Switchable && view.Brightness == nil && view.ColorTemp == nil {
+							<p class="hint">This device has no functions that can be controlled here.</p>
+						} else if !view.ClustersKnown && (view.Brightness == nil || view.ColorTemp == nil) {
+							<p class="hint">More controls can appear once the clusters of the device are known.</p>
+						}
+					</div>
+				</section>
+				<section class="panel" aria-label="Details">
+					<h2>Details</h2>
+					<dl class="field-list">
+						<dt>Status</dt>
+						<dd class="text-value"><span class="device-state"><span class={ "status-indicator", view.Device.StatusIndicator } aria-hidden="true"></span>{ view.Device.StatusLabel }</span></dd>
+						<dt>Signal</dt>
+						<dd class="text-value">{ view.Device.Signal }</dd>
+						<dt>IEEE address</dt>
+						<dd>{ view.Device.IEEEAddress }</dd>
+						<dt>Short address</dt>
+						<dd>{ view.Device.ShortAddress }</dd>
+					</dl>
+				</section>
+			</div>
+			@endpointsPanel(view)
+		}
+	</div>
+}
+
+func actionFailed(kind state.CommandKind) string {
+	if kind == state.Name {
+		return "The device could not be renamed"
+	}
+	return "The device could not be refreshed"
+}
+
+// slider sends its value when it is released. The value in words follows the
+// slider meanwhile (app.js).
+templ slider(device DeviceView, view SliderView) {
+	<div class="control">
+		<label class="control-label" for={ string(view.Kind) }>{ view.Label }</label>
+		<div class="slider">
+			<input
+				type="range"
+				id={ string(view.Kind) }
+				name="value"
+				min={ strconv.Itoa(view.Min) }
+				max={ strconv.Itoa(view.Max) }
+				value={ strconv.Itoa(view.Value) }
+				aria-valuetext={ view.Text() }
+				autocomplete="off"
+				hx-post={ string(appURL(ctx, device.Path(string(view.Kind)))) }
+				hx-trigger="change delay:400ms"
+				hx-target="#live"
+				hx-swap="outerHTML"
+				disabled?={ device.Locked }
+			/>
+			<span class="slider-ends" aria-hidden="true"><span>{ view.Low }</span><span>{ view.High }</span></span>
+		</div>
+		<output class="control-value" for={ string(view.Kind) }>{ view.Text() }</output>
+		@controlState(device, view.Kind, true)
+	</div>
+}
+
+// controlState is the progress or the error of the command of one control.
+templ controlState(device DeviceView, kind state.CommandKind, reported bool) {
+	if device.Kind == kind && device.Running {
+		<span class="command-state" role="status">Running…</span>
+	} else if device.Kind == kind && device.Error != "" {
+		<span class="command-state failed" role="alert">{ device.Error }</span>
+	} else if !reported {
+		<span class="command-state">Not reported yet</span>
+	}
+}
+
+templ endpointsPanel(view DetailView) {
+	<section class="panel table-panel" aria-label="Endpoints and clusters">
+		<div class="panel-heading">
+			<h2>Endpoints and clusters</h2>
+			<div class="heading-actions">
+				@controlState(view.Device, state.Probe, true)
+				<button class="button secondary" type="button" id="probe" data-dialog="probe-dialog" disabled?={ view.Device.Locked }>Probe</button>
+			</div>
+		</div>
+		if len(view.Endpoints) == 0 {
+			<p class="empty-hint">No endpoints known yet. A probe asks the device for them.</p>
+		} else {
+			<div class="table-scroll">
+				<table class="device-table endpoint-table">
+					<thead>
+						<tr>
+							<th>ENDPOINT</th>
+							<th>INPUT CLUSTERS</th>
+							<th>OUTPUT CLUSTERS</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, endpoint := range view.Endpoints {
+							<tr>
+								<td>
+									<span class="device-name">{ endpoint.Number }</span>
+									<span class="cell-sub">{ endpoint.Hex }</span>
+									if endpoint.Note != "" {
+										<span class="cell-sub">{ endpoint.Note }</span>
+									}
+								</td>
+								if endpoint.Known {
+									<td>
+										@clusterList(endpoint.Input)
+									</td>
+									<td>
+										@clusterList(endpoint.Output)
+									</td>
+								} else {
+									<td colspan="2"><span class="command-state">Clusters unknown</span></td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
+}
+
+templ clusterList(clusters []ClusterView) {
+	if len(clusters) == 0 {
+		<span class="command-state">None</span>
+	} else {
+		<ul class="cluster-list">
+			for _, cluster := range clusters {
+				<li><code>{ cluster.ID }</code> { cluster.Name }</li>
+			}
+		</ul>
+	}
+}
+
+templ renameDialog(view DetailView) {
+	<dialog id="rename-dialog" class="dialog" aria-labelledby="rename-title">
+		<form hx-post={ string(appURL(ctx, "/devices/"+view.ID+"/name")) } hx-target="#live" hx-swap="outerHTML">
+			<h2 id="rename-title">Rename device</h2>
+			<label class="field">
+				<span>Name</span>
+				<input type="text" name="name" maxlength={ strconv.Itoa(tasmota.MaxNameLength) } required autocomplete="off" autofocus data-initial aria-describedby="name-help name-error"/>
+			</label>
+			<p class="hint" id="name-help">Up to { strconv.Itoa(tasmota.MaxNameLength) } characters, no comma. The bridge stores the name.</p>
+			<div id="name-error" class="dialog-error" role="alert"></div>
+			<div class="dialog-buttons">
+				<button class="button secondary" type="button" data-close>Cancel</button>
+				<button class="button" type="submit">Rename</button>
+			</div>
+		</form>
+	</dialog>
+}
+
+templ probeDialog(view DetailView) {
+	<dialog id="probe-dialog" class="dialog" aria-labelledby="probe-title" aria-describedby="probe-text">
+		<form hx-post={ string(appURL(ctx, "/devices/"+view.ID+"/probe")) } hx-target="#live" hx-swap="outerHTML">
+			<h2 id="probe-title">Probe device</h2>
+			<p id="probe-text">The bridge asks the device for its endpoints and clusters. This can take 20 seconds; other commands wait meanwhile.</p>
+			<div class="notice warning"><strong>A probe can change the device</strong>Unless <code>SetOption110</code> is on, Tasmota also sets up bindings and reporting.</div>
+			<div id="probe-error" class="dialog-error" role="alert"></div>
+			<div class="dialog-buttons">
+				<button class="button secondary" type="button" data-close>Cancel</button>
+				<button class="button" type="submit">Probe</button>
+			</div>
+		</form>
+	</dialog>
+}
+
+// dialogProblem goes into the error line of a dialog.
+templ dialogProblem(problem string) {
+	{ problem }
+}
