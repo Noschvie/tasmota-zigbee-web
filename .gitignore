@@ -1,0 +1,23 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Build output
+/tasmota-zigbee-web
+/simbridge
+*.exe
+/volumes/
+
+# IDE, OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Temporary files, logs
+*.tmp
+*.bak
+*.log
