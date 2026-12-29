@@ -19,7 +19,7 @@ also worked with real hardware, so far one Tasmota bridge with one dimmable lamp
 | Sensor readings, reading and writing attributes | Not confirmed yet |
 | Groups and scenes | Not confirmed yet |
 | Reporting and bindings | Not confirmed yet |
-| Map of the network | Not confirmed yet |
+| Map of the network | Confirmed |
 | KNX: switch, brightness and their status, datapoints chosen from a list | Not confirmed yet |
 
 ## Next

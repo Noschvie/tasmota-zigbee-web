@@ -866,9 +866,6 @@ a.device-name { color: var(--accent-fg); }
 .map-table tbody:last-child tr:last-child > * { border-bottom: 0; }
 .map-note { margin: 0; padding: 0 17px 12px; color: var(--muted); font-size: var(--fs-meta); }
 @media (max-width: 44.99rem) { .map-table thead th { white-space: normal; } }
-.signal.good { color: var(--good); }
-.signal.fair { color: var(--warn); }
-.signal.weak { color: var(--bad); }
 
 .pairing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .pairing > div:first-child { flex: 1 1 280px; }

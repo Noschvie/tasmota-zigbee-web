@@ -119,8 +119,8 @@ templ mapRow(row MapRow) {
 					@mapDevice(row)
 				}
 				<td>{ neighbor.Label }</td>
-				<td class="num"><span class={ "signal", neighbor.Class }>{ neighbor.To }</span></td>
-				<td class="num"><span class={ "signal", neighbor.Class }>{ neighbor.From }</span></td>
+				<td class="num">{ neighbor.To }</td>
+				<td class="num">{ neighbor.From }</td>
 			</tr>
 		}
 		if len(row.Neighbors) == 0 {
