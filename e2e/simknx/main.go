@@ -3,7 +3,8 @@
 
 // Command simknx runs a simulated Semantic KNX Gateway for development without
 // a KNX bus: simknx [address] (default 127.0.0.1:3000). A line like
-// "1/1/1 true" or "1/1/3 40" on the standard input is a telegram on the bus.
+// "1/1/1 true" or "1/1/3 40" on the standard input is a telegram on the bus;
+// "1/1/7 9" starts to dim up, "1/1/7 1" down, and "1/1/7 0" stops.
 package main
 
 import (
@@ -29,7 +30,8 @@ func main() {
 		simknx.Point{Address: "1/1/3", DPT: "5.001", Title: "Desk lamp brightness", Seen: true},
 		simknx.Point{Address: "1/1/4", DPT: "5.001", Title: "Desk lamp brightness status"},
 		simknx.Point{Address: "1/1/5", DPT: "1.001", Title: "New push button"},
-		simknx.Point{Address: "1/1/6", DPT: "9.001", Title: "Room temperature", Seen: true}}
+		simknx.Point{Address: "1/1/6", DPT: "9.001", Title: "Room temperature", Seen: true},
+		simknx.Point{Address: "1/1/7", DPT: "3.007", Title: "Desk lamp dimming", Seen: true}}
 	for i, room := range []string{"Kitchen", "Living room", "Bedroom", "Office", "Bathroom", "Hall", "Garage", "Garden"} {
 		for j, kind := range []struct{ title, dpt string }{{"ceiling lamp switch", "switch"}, {"ceiling lamp switch status", "switch"},
 			{"ceiling lamp dimming", "dimming"}, {"ceiling lamp brightness", "scaling"}, {"ceiling lamp brightness status", "scaling"},

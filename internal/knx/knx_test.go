@@ -61,6 +61,14 @@ func (f *fakeCommands) Dimmer(id string, percent int) error {
 	return f.run(id, fmt.Sprint(percent), tasmota.DeviceReport{Power: &on, Dimmer: &raw})
 }
 
+func (f *fakeCommands) Dim(id string, up bool, percent int) error {
+	return f.run(id, fmt.Sprintf("dim %v %d", up, percent), tasmota.DeviceReport{})
+}
+
+func (f *fakeCommands) DimStop(id string) error {
+	return f.run(id, "stop", tasmota.DeviceReport{})
+}
+
 func (f *fakeCommands) made() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -85,7 +93,8 @@ func start(t *testing.T, links Links, prepare func(*Module, *simknx.Gateway)) fi
 		simknx.Point{Address: "1/1/3", DPT: "5.001", Seen: true},
 		simknx.Point{Address: "1/1/4", DPT: "5.001"},
 		simknx.Point{Address: "1/1/5", DPT: "1.001"},
-		simknx.Point{Address: "1/1/6", DPT: "9.001", Seen: true})
+		simknx.Point{Address: "1/1/6", DPT: "9.001", Seen: true},
+		simknx.Point{Address: "1/1/7", DPT: "3.007", Seen: true})
 	server := httptest.NewServer(gateway)
 	t.Cleanup(server.Close)
 	address, _ := url.Parse(server.URL)
@@ -197,6 +206,65 @@ func TestBrightnessWhenSwitchedOn(t *testing.T) {
 	}{{"1/1/1", true, "20"}, {"1/1/3", 70, "70"}, {"1/1/1", true, "20"}, {"1/1/1", false, "off"}} {
 		f.gateway.Telegram(step.address, step.value)
 		f.eventually(t, step.want, func() bool { calls := f.commands.made(); return len(calls) == i+1 && calls[i] == step.want })
+	}
+}
+
+func TestDimming(t *testing.T) {
+	f := start(t, Links{lamp: {Switch: At("1/1/1"), Dimming: At("1/1/7")}}, nil)
+	f.following(t, "1/1/7")
+	var want []string
+	for _, step := range []struct {
+		value       any
+		call, shown string
+	}{ // decoded by the gateway, or a number from older ones
+		{`{"increase":true,"stepCode":1}`, "dim true 100", "Brighter"},
+		{`{"increase":true,"stepCode":0}`, "stop", "Stop"},
+		{9, "dim true 100", "Brighter"}, {8, "stop", "Stop"}, {1, "dim false 100", "Darker"}, {0, "stop", "Stop"},
+		{12, "dim true 12", "Brighter"}, {`{"increase":false,"stepCode":7}`, "dim false 1", "Darker"},
+	} {
+		f.gateway.Telegram("1/1/7", step.value)
+		want = append(want, step.call)
+		f.called(t, want...)
+		if got := f.Link(lamp).DimmingState.Value; got != step.shown {
+			t.Errorf("%v: shown %q", step.value, got)
+		}
+	}
+	for _, value := range []any{16, -1, "true", `{"increase":true}`, `{"stepCode":1}`, `{"increase":true,"stepCode":8}`} {
+		f.gateway.Telegram("1/1/7", 0)
+		want = append(want, "stop")
+		f.called(t, want...)
+		f.gateway.Telegram("1/1/7", value)
+		f.eventually(t, fmt.Sprint("refused ", value), func() bool { return strings.Contains(f.Link(lamp).DimmingState.Problem, "no value for dimming") })
+	}
+	f.called(t, want...)
+}
+
+// The lamp follows the finger, also while another command is running.
+func TestDimmingDoesNotWait(t *testing.T) {
+	f := start(t, Links{lamp: {Switch: At("1/1/1"), Dimming: At("1/1/7")}}, nil)
+	f.following(t, "1/1/7")
+	f.State.BeginCommand(lamp, state.Refresh)
+	f.gateway.Telegram("1/1/1", true)
+	f.eventually(t, "waiting", func() bool { return f.Link(lamp).SwitchState.Value == "On" })
+	f.gateway.Telegram("1/1/7", 9)
+	f.called(t, "dim true 100")
+	f.gateway.Telegram("1/1/7", 0)
+	f.called(t, "dim true 100", "stop")
+	f.State.EndCommand(lamp, "")
+	f.gateway.Telegram("1/1/1", false)
+	f.called(t, "dim true 100", "stop", "off") // "on" was replaced by dimming
+}
+
+func TestDimmingInTheWrongOrder(t *testing.T) {
+	f := start(t, Links{lamp: {Dimming: At("1/1/7")}}, nil)
+	f.following(t, "1/1/7")
+	now := time.Now()
+	f.gateway.TelegramAt("1/1/7", 0, now)
+	f.gateway.TelegramAt("1/1/7", 9, now.Add(-200*time.Millisecond)) // its start, late
+	f.gateway.TelegramAt("1/1/7", 1, now.Add(time.Second))
+	f.eventually(t, "start", func() bool { return slices.Contains(f.commands.made(), "dim false 100") })
+	if calls := f.commands.made(); slices.Contains(calls, "dim true 100") {
+		t.Errorf("calls = %v", calls)
 	}
 }
 

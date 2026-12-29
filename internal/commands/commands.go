@@ -84,7 +84,9 @@ type Service struct {
 	asked  map[string]time.Time
 	// reading is true until a requested reload is complete.
 	reading bool
-	heard   time.Time // last message that was not retained
+	// dimmed are the devices whose brightness has to be read after dimming.
+	dimmed map[string]*time.Timer
+	heard  time.Time // last message that was not retained
 }
 
 // Stats describe the work of the service.
@@ -138,7 +140,7 @@ func New(topics tasmota.Topics, store *state.Store, publish Publisher, files Fil
 		topics: topics, store: store, timeouts: timeouts, logger: logger,
 		queue: newQueue(topics, publish, timeouts.Readback, logger), wake: make(chan struct{}, 1),
 		files: files, unsavedClusters: make(chan struct{}, 1), unsavedGroups: make(chan struct{}, 1),
-		wanted: map[string]bool{}, asked: map[string]time.Time{},
+		wanted: map[string]bool{}, asked: map[string]time.Time{}, dimmed: map[string]*time.Timer{},
 	}
 }
 

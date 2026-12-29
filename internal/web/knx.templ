@@ -99,6 +99,7 @@ templ knxDialog(view DetailView) {
 const (
 	useSwitch     = "switch"
 	useBrightness = "brightness"
+	useDimming    = "dimming"
 )
 
 // knxFields are the fields of the dialog. Without a brightness, only switching
@@ -112,6 +113,7 @@ templ knxFields(link knx.LinkStatus, dimmable bool) {
 			<input type="text" name="on-brightness" value={ onBrightness(link.Link) } inputmode="numeric" maxlength="3" autocomplete="off"/>
 		</label>
 		@knxField("brightness", "Brightness in percent, from KNX (5.001)", useBrightness, link.BrightnessState)
+		@knxField("dimming", "Dimming with a long key press, from KNX (3.007)", useDimming, link.DimmingState)
 		@knxField("brightness-status", "Brightness status, to KNX (5.001)", useBrightness, link.BrightnessStatusState)
 	}
 	<p class="hint">Leave out what you do not need; empty fields end the link. A status needs an address of its own, which nothing else writes to.</p>

@@ -18,14 +18,15 @@ import (
 )
 
 func TestSuits(t *testing.T) {
-	for dpt, want := range map[string][2]bool{ // for switching, for the brightness
+	for dpt, want := range map[string][3]bool{ // for switching, for the brightness, for dimming
 		"1.001": {true, false}, "DPST-1-1": {true, false}, "DPT-1": {true, false}, "switch": {true, false}, "binaryValue": {true, false},
 		"5.001": {false, true}, "DPST-5-1": {false, true}, "DPT-5": {false, true}, "Scaling": {false, true},
-		"5.010": {false, false}, "angle": {false, false}, "valueTemp": {false, false}, "3.007": {false, false},
-		"": {true, true}, "something": {true, true},
+		"5.010": {false, false}, "angle": {false, false}, "valueTemp": {false, false}, "3.007": {false, false, true},
+		"DPST-3-7": {false, false, true}, "DPT-3": {false, false, true}, "dimming": {false, false, true}, "3.008": {false, false},
+		"": {true, true, true}, "something": {true, true, true},
 	} {
 		point := Datapoint{Type: dpt}
-		if got := [2]bool{point.Suits(ForSwitch), point.Suits(ForBrightness)}; got != want {
+		if got := [3]bool{point.Suits(ForSwitch), point.Suits(ForBrightness), point.Suits(ForDimming)}; got != want {
 			t.Errorf("%q: %v", dpt, got)
 		}
 	}

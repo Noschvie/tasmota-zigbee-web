@@ -6,6 +6,7 @@ package knx
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,12 +28,16 @@ import (
 const (
 	dptSwitch     = "1.001"
 	dptBrightness = "5.001"
+	dptDimming    = "3.007"
 )
 
 // Commands are the actions a telegram can start.
 type Commands interface {
 	Power(id string, power tasmota.Power) error
 	Dimmer(id string, percent int) error
+	// Dim moves the brightness by at most percent, until DimStop.
+	Dim(id string, up bool, percent int) error
+	DimStop(id string) error
 }
 
 // Dependencies of the module.
@@ -75,6 +80,7 @@ type Module struct {
 	links     Links
 	addresses map[string]*address // of all links
 	pending   map[string]request  // by device
+	dims      map[string]dimming  // by device, waiting like pending
 	dropped   map[string]string   // why the last telegram of a device was not carried out
 	sent      map[string]string   // the last status by address
 	status    Status
@@ -94,6 +100,13 @@ type address struct {
 type request struct {
 	on      bool
 	percent int // 0: only switch
+	since   time.Time
+}
+
+// dimming is a telegram of a push button that is held down or let go.
+type dimming struct {
+	up      bool
+	percent int // of the whole range; 0: stop
 	since   time.Time
 }
 
@@ -119,8 +132,8 @@ type AddressStatus struct {
 
 // LinkStatus is the link of a device with the state of its addresses.
 type LinkStatus struct {
-	Link                                                                   Link
-	SwitchState, SwitchStatusState, BrightnessState, BrightnessStatusState AddressStatus
+	Link                                                                                 Link
+	SwitchState, SwitchStatusState, BrightnessState, BrightnessStatusState, DimmingState AddressStatus
 	// Dropped says why the last telegram was not carried out.
 	Dropped string
 }
@@ -131,7 +144,7 @@ func New(cfg config.KNXConfig, deps Dependencies) *Module {
 		timing: timing{retryMin: 2 * time.Second, retryMax: time.Minute, resync: 30 * time.Second,
 			maxAge: time.Minute, maxWait: 10 * time.Second},
 		telegrams: make(chan struct{}, 1), relinked: make(chan struct{}, 1), outdated: make(chan struct{}, 1),
-		addresses: map[string]*address{}, pending: map[string]request{}, dropped: map[string]string{}, sent: map[string]string{},
+		addresses: map[string]*address{}, pending: map[string]request{}, dims: map[string]dimming{}, dropped: map[string]string{}, sent: map[string]string{},
 		status: Status{Problem: "Connecting…"}}
 	if m.links == nil {
 		m.links = Links{}
@@ -176,7 +189,8 @@ func (m *Module) Link(id string) LinkStatus {
 	}
 	return LinkStatus{Link: link, Dropped: m.dropped[id],
 		SwitchState: describe(link.Switch.Address, true), SwitchStatusState: describe(link.SwitchStatus.Address, false),
-		BrightnessState: describe(link.Brightness.Address, true), BrightnessStatusState: describe(link.BrightnessStatus.Address, false)}
+		BrightnessState: describe(link.Brightness.Address, true), BrightnessStatusState: describe(link.BrightnessStatus.Address, false),
+		DimmingState: describe(link.Dimming.Address, true)}
 }
 
 // SetLink changes the link of a device and stores it; an empty one removes it.
@@ -221,6 +235,7 @@ func (m *Module) SetLink(id string, link Link) error {
 		delete(m.sent, a)
 	}
 	delete(m.pending, id)
+	delete(m.dims, id)
 	delete(m.dropped, id)
 	m.mu.Unlock()
 	signal(m.relinked)
@@ -505,6 +520,9 @@ func (m *Module) wrongType(name, dpt string) string {
 		if (name == link.Brightness.Address || name == link.BrightnessStatus.Address) && !suits(dpt, ForBrightness) {
 			return fmt.Sprintf("The data type is %s, but the brightness needs %s.", dpt, dptBrightness)
 		}
+		if name == link.Dimming.Address && !suits(dpt, ForDimming) {
+			return fmt.Sprintf("The data type is %s, but dimming needs %s.", dpt, dptDimming)
+		}
 	}
 	return ""
 }
@@ -542,8 +560,16 @@ func (m *Module) received(t telegram) {
 		return
 	}
 	now := time.Now()
+	at, err := time.Parse(time.RFC3339, t.stamp)
+	if last, lastErr := time.Parse(time.RFC3339, a.stamp); err == nil && lastErr == nil && suits(a.point.Meta.DPT, ForDimming) &&
+		at.Before(last) && last.Sub(at) < m.timing.maxWait {
+		// The start of dimming after its stop: the gateway does not guarantee
+		// the order, and a second connection may repeat it.
+		m.mu.Unlock()
+		return
+	}
 	a.stamp = t.stamp
-	if at, err := time.Parse(time.RFC3339, t.stamp); err == nil && now.Sub(at) > m.timing.maxAge {
+	if err == nil && now.Sub(at) > m.timing.maxAge {
 		// The gateway also reports telegrams that it imports from a log.
 		m.mu.Unlock()
 		m.Logger.Warn("old KNX telegram ignored; check the clocks if this happens often", "address", t.address, "timestamp", t.stamp)
@@ -559,6 +585,20 @@ func (m *Module) received(t telegram) {
 			r, a.value, err = switchRequest(t)
 		case link.Brightness.Address:
 			r, a.value, err = brightnessRequest(t)
+		case link.Dimming.Address:
+			var d dimming
+			d, a.value, err = dimmingRequest(t)
+			ids = append(ids, id)
+			if err != nil {
+				a.problem = sentence(err)
+				continue
+			}
+			d.since = now
+			m.dims[id] = d // a stop replaces a start that was not carried out yet
+			if d.percent > 0 {
+				delete(m.pending, id) // it would end the movement
+			}
+			continue
 		default:
 			continue
 		}
@@ -603,9 +643,72 @@ func brightnessRequest(t telegram) (request, string, error) {
 	return request{on: value > 0, percent: value}, fmt.Sprintf("%d %%", value), nil
 }
 
+// dimmingRequest reads a telegram with four bits: the direction and a step
+// code, which is 0 for "stop" and otherwise halves the range with every number.
+// The gateway either decodes them or passes them on as a number.
+func dimmingRequest(t telegram) (dimming, string, error) {
+	var decoded struct {
+		Increase *bool `json:"increase"`
+		StepCode *int  `json:"stepCode"`
+	}
+	up, code := false, -1
+	if raw, err := strconv.Atoi(t.value); err == nil && raw >= 0 && raw <= 15 {
+		up, code = raw&8 != 0, raw&7
+	} else if json.Unmarshal([]byte(t.value), &decoded) == nil && decoded.Increase != nil && decoded.StepCode != nil {
+		up, code = *decoded.Increase, *decoded.StepCode
+	}
+	switch {
+	case code < 0 || code > 7 || !suits(t.dpt, ForDimming):
+		return dimming{}, "", fmt.Errorf("the last telegram had no value for dimming (data type %s)", cmp.Or(t.dpt, "unknown"))
+	case code == 0:
+		return dimming{}, "Stop", nil
+	case up:
+		return dimming{up: true, percent: 100 >> (code - 1)}, "Brighter", nil
+	default:
+		return dimming{percent: 100 >> (code - 1)}, "Darker", nil
+	}
+}
+
+// dim carries out the last telegrams for dimming. They do not wait for other
+// commands of the device: the lamp has to follow the finger.
+func (m *Module) dim() {
+	m.mu.Lock()
+	dims := maps.Clone(m.dims)
+	m.mu.Unlock()
+	for id, d := range dims {
+		m.mu.Lock()
+		if m.dims[id] == d {
+			delete(m.dims, id)
+		}
+		m.mu.Unlock()
+		if d.percent == 0 {
+			m.finished(id, m.Commands.DimStop(id))
+		} else {
+			m.finished(id, m.Commands.Dim(id, d.up, d.percent))
+		}
+	}
+}
+
+// finished keeps why a telegram was not carried out.
+func (m *Module) finished(id string, err error) {
+	dropped := ""
+	if err != nil { // never later: nobody expects the lamp to change then
+		dropped = sentence(err)
+		m.Logger.Warn("KNX telegram not carried out", "device", id, "error", err.Error())
+	}
+	m.mu.Lock()
+	changed := m.dropped[id] != dropped
+	m.dropped[id] = dropped
+	m.mu.Unlock()
+	if changed {
+		m.changed(id)
+	}
+}
+
 // carryOut starts the commands for the last telegrams. A device that is busy
 // gets its command afterwards.
 func (m *Module) carryOut() {
+	m.dim()
 	m.mu.Lock()
 	pending := maps.Clone(m.pending)
 	m.mu.Unlock()
@@ -626,21 +729,12 @@ func (m *Module) carryOut() {
 		if errors.Is(err, commands.ErrBusy) && time.Since(r.since) < m.timing.maxWait {
 			continue // the end of the running command wakes Run
 		}
-		dropped := ""
-		if err != nil { // never later: nobody expects the lamp to change then
-			dropped = sentence(err)
-			m.Logger.Warn("KNX telegram not carried out", "device", id, "error", err.Error())
-		}
 		m.mu.Lock()
 		if m.pending[id] == r {
 			delete(m.pending, id)
 		}
-		changed := m.dropped[id] != dropped
-		m.dropped[id] = dropped
 		m.mu.Unlock()
-		if changed {
-			m.changed(id)
-		}
+		m.finished(id, err)
 	}
 }
 

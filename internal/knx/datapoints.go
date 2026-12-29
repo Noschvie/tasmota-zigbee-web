@@ -33,6 +33,7 @@ type Use int
 const (
 	ForSwitch     Use = iota // DPT 1
 	ForBrightness            // DPT 5.001
+	ForDimming               // DPT 3.007
 )
 
 // Datapoint is a group address of the ETS project.
@@ -52,6 +53,8 @@ func suits(dpt string, use Use) bool {
 		return true
 	case use == ForBrightness:
 		return number == 5 && sub <= 1
+	case use == ForDimming: // 3.008 has the same format, but moves blinds
+		return number == 3 && (sub == 0 || sub == 7)
 	default:
 		return number == 1
 	}

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -92,6 +93,32 @@ func (r Receiver) Power(power Power) Command {
 func (r Receiver) Dimmer(percent int) Command {
 	return r.command("Send", map[string]any{"Dimmer": DimmerRaw(percent)})
 }
+
+// dimRate is how fast the brightness moves, in levels per second: about five
+// seconds from dark to bright, as usual for KNX push buttons.
+const dimRate = 50
+
+// Dim moves the brightness by some percent of the whole range, or with 100 to
+// the end of the range. It returns how long that takes at most. Moving up
+// switches a lamp on; moving down ends at the lowest level and does not switch
+// it off. These are the commands Move and Step of the cluster 0x0008, the ones
+// that move up "with on/off".
+func (r Receiver) Dim(up bool, percent int) (Command, time.Duration) {
+	move, step, mode := 0x01, 0x02, 1
+	if up {
+		move, step, mode = 0x05, 0x06, 0
+	}
+	if percent >= 100 {
+		return r.command("Send", fmt.Sprintf("0008!%02X/%02X%02X", move, mode, dimRate)), maxDimmer * time.Second / dimRate
+	}
+	size := max(1, DimmerRaw(percent))
+	tenths := max(1, size*10/dimRate) // two bytes, the low one first
+	return r.command("Send", fmt.Sprintf("0008!%02X/%02X%02X%02X%02X", step, mode, size, tenths&0xFF, tenths>>8)),
+		time.Duration(tenths) * time.Second / 10
+}
+
+// DimStop keeps the brightness that a movement has reached.
+func (r Receiver) DimStop() Command { return r.command("Send", map[string]any{"DimmerStop": true}) }
 
 // CT sets the color temperature in mired.
 func (r Receiver) CT(mired int) Command { return r.command("Send", map[string]any{"CT": mired}) }
