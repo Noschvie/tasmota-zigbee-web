@@ -139,6 +139,14 @@ func TestDeviceName(t *testing.T) {
 	f.eventually(t, "new name", func() bool { return f.store.Bridge().DeviceName == "Attic" })
 }
 
+func TestNetwork(t *testing.T) {
+	f := start(t)
+	want := tasmota.Network{Hostname: "tasmota-sim-1234", IPAddress: "192.0.2.10", WebServer: true}
+	if got := f.store.Bridge().Network; got != want {
+		t.Errorf("network = %+v", got)
+	}
+}
+
 func TestChangeAtTheDevice(t *testing.T) {
 	f := start(t)
 	f.bridge.Switch("0xE1A7", 1)

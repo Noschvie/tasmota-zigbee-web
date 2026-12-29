@@ -127,7 +127,13 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			stream.event("snapshot", html)
 		}
 	}
-	sendBridge := func() { stream.component("bridge", statusSegments(newBridgeView(h.State.Bridge()))) }
+	sendBridge := func() {
+		bridge := newBridgeView(h.State.Bridge())
+		stream.component("bridge", statusSegments(bridge))
+		if page == pageDevices {
+			stream.component("bridge-line", bridgeLine(bridge))
+		}
+	}
 
 	stream.text("retry: " + strconv.FormatInt(retryDelay.Milliseconds(), 10) + "\n\n")
 	sendBridge()

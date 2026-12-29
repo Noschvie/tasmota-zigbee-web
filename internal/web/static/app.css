@@ -449,6 +449,7 @@ dialog.sheet {
 	.seg button { height: 44px; }
 	.brand { margin: -11px 0; padding: 11px 0; }
 	.crumbs a { display: inline-flex; min-height: 44px; align-items: center; }
+	.bridge-ip { margin: -13px 0; padding: 13px 0; } /* the line keeps its height */
 }
 
 /* Phone (S-6): brand and user menu on the first line, the pages in a second
@@ -484,6 +485,12 @@ h1, h2, p { margin-top: 0; }
 h1, h2 { line-height: var(--lh-tight); }
 h1 { margin-bottom: 4px; font: 600 var(--fs-h1) / var(--lh-tight) var(--font-sans), sans-serif; letter-spacing: -.015em; }
 .subtitle { margin-bottom: 0; color: var(--muted); font-size: var(--fs-ui); }
+.bridge-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.bridge-line > * { min-width: 0; overflow-wrap: anywhere; }
+.bridge-name { color: var(--ink); font-weight: 500; }
+.bridge-host, .bridge-ip { font-family: var(--font-mono), monospace; }
+.bridge-ip { display: inline-flex; align-items: baseline; gap: 4px; color: var(--accent-fg); }
+@media (hover: hover) { .bridge-ip:hover { text-decoration: underline; } }
 .panel {
 	border: 1px solid var(--line);
 	border-radius: var(--radius);
@@ -654,6 +661,9 @@ a.status-segment:focus-visible { outline: var(--focus-ring); outline-offset: var
 	.fit-viewport > header.top { flex: 0 0 auto; }
 	.fit-viewport > .main-content { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; }
 	.fit-viewport .page-body { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; overflow-y: auto; }
+	/* The scrolling area ends above the status bar, so its scrollbar is visible to the end. */
+	.fit-viewport:has(> .status-bar) > .main-content { padding-bottom: var(--sb-h); }
+	.app-shell.fit-viewport:has(> .status-bar) .page-body { padding-bottom: 24px; }
 	.fit-viewport .page-body > * { flex: 0 0 auto; }
 	.fit-viewport .panel-region > * { flex: 0 0 auto; }
 	.fit-viewport .panel-region.list > .table-panel { display: flex; min-height: 240px; flex: 1 1 0; flex-direction: column; margin-bottom: 0; }
@@ -761,7 +771,7 @@ a.device-name { color: var(--accent-fg); }
 	   update then keeps the scrolling element. Its height is fixed, so long
 	   names and models are cut off. */
 	.main-content:has(.device-heading) { --device-heading-h: 67px; position: relative; padding-top: var(--device-heading-h); }
-	.page-body:has(.device-heading) { padding-top: 14px; scroll-padding-top: 8px; scroll-padding-bottom: calc(var(--sb-h) + 8px); }
+	.page-body:has(.device-heading) { padding-top: 14px; scroll-padding-block: 8px; }
 	.device-heading {
 		position: absolute;
 		inset: 0 0 auto;

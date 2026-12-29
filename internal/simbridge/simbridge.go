@@ -306,6 +306,8 @@ func (b *Bridge) command(name, payload string) {
 		b.result(map[string]string{name: option})
 	case name == "DeviceName":
 		b.result(map[string]string{name: option})
+	case name == "Status" && payload == "5":
+		b.Publish("stat", "STATUS5", `{"StatusNET":{"Hostname":"tasmota-sim-1234","IPAddress":"192.0.2.10","Gateway":"192.0.2.1","Webserver":2}}`, false)
 	case name == "ZbStatus1":
 		b.mu.Lock()
 		defer b.mu.Unlock()

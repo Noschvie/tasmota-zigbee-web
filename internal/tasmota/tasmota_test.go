@@ -235,3 +235,21 @@ func TestCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestNetwork(t *testing.T) {
+	topics, err := NewTopics("bridge", DefaultFullTopic, DefaultPrefixes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for payload, want := range map[string]Network{
+		`{"Hostname":"zb-1","IPAddress":"192.0.2.10","Webserver":2}`:                                                        {"zb-1", "192.0.2.10", true},
+		`{"Hostname":"zb-1","IPAddress":"192.0.2.10","Webserver":0}`:                                                        {"zb-1", "192.0.2.10", false},
+		`{"Hostname":"zb-1","IPAddress":"0.0.0.0","Webserver":2,"Ethernet":{"Hostname":"zb-eth","IPAddress":"192.0.2.11"}}`: {"zb-eth", "192.0.2.11", true},
+		`{"Hostname":"zb-1","IPAddress":"evil.example/x"}`:                                                                  {"zb-1", "", true},
+	} {
+		message, err := topics.Parse("stat/bridge/STATUS5", []byte(`{"StatusNET":`+payload+`}`))
+		if err != nil || message.Network == nil || *message.Network != want {
+			t.Errorf("%s = %+v, %v", payload, message.Network, err)
+		}
+	}
+}
