@@ -7,6 +7,7 @@
 package commands
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,6 +33,9 @@ type Timeouts struct {
 	// Readback is the pause before the value is read, if the bridge does not
 	// do that by itself, default 1s.
 	Readback time.Duration
+	// Leave is the time the bridge has to send a device out of the network
+	// before it forgets it, default 1s.
+	Leave time.Duration
 	// Window is how long the bridge accepts new devices, default 60s.
 	Window time.Duration
 	Retry  time.Duration // pause before the devices are read again, default 10s
@@ -116,6 +120,7 @@ func New(topics tasmota.Topics, store *state.Store, publish Publisher, save func
 		{&timeouts.Probe, 20 * time.Second},
 		{&timeouts.Join, 5 * time.Second},
 		{&timeouts.Readback, time.Second},
+		{&timeouts.Leave, time.Second},
 		{&timeouts.Window, tasmota.PermitJoinDuration},
 		{&timeouts.Retry, 10 * time.Second},
 	} {
@@ -428,6 +433,14 @@ func rejected(m tasmota.Message, command string) error {
 	}
 	if m.UnknownCommand() {
 		return fmt.Errorf("the bridge does not know the command %s", command)
+	}
+	return nil
+}
+
+// refused is the error of a command that the device itself has declined.
+func refused(m tasmota.Message, short string, cluster int) error {
+	if r := m.Response; r != nil && r.ShortAddress == short && r.Refused(cluster) {
+		return fmt.Errorf("the device refused the command: %s", cmp.Or(r.Text, fmt.Sprintf("status 0x%02X", r.Status)))
 	}
 	return nil
 }

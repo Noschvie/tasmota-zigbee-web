@@ -4,6 +4,7 @@
 package state
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -142,5 +143,37 @@ func TestRevision(t *testing.T) {
 			t.Errorf("%s: revision %d after %d", name, now, last)
 		}
 		last = s.Snapshot().Revision
+	}
+}
+
+func TestValuesAreMerged(t *testing.T) {
+	s := New("bridge", nil, nil)
+	const id = "0x0000000000000001"
+	report := func(live bool, values ...tasmota.Value) {
+		s.Report(tasmota.DeviceReport{ShortAddress: "0x0001", IEEEAddress: id, Live: live, Values: values})
+	}
+	report(false, tasmota.Value{Endpoint: 1, Name: "Temperature", Text: "20"})
+	report(true, tasmota.Value{Endpoint: 1, Name: "Humidity", Text: "40"}, tasmota.Value{Endpoint: 1, Name: "Temperature", Text: "21"})
+	report(false, tasmota.Value{Endpoint: 1, Name: "Temperature", Text: "21"})
+	d, _, _ := s.Device(id)
+	if len(d.Values) != 2 || d.Values[0].Name != "Humidity" || d.Values[1].Text != "21" || d.Values[1].At.IsZero() {
+		t.Errorf("values = %+v", d.Values)
+	}
+	for i := range 2 * maxValues {
+		report(true, tasmota.Value{Endpoint: 2, Name: fmt.Sprint("A", i), Text: "1"})
+	}
+	if d, _, _ := s.Device(id); len(d.Values) != maxValues {
+		t.Errorf("%d values", len(d.Values))
+	}
+}
+
+func TestRemove(t *testing.T) {
+	const id = "0x0000000000000001"
+	s := New("bridge", ClusterTable{id: {1: {Input: []string{"0x0006"}}}}, nil)
+	s.Report(tasmota.DeviceReport{ShortAddress: "0x0001", IEEEAddress: id, Endpoints: []int{1}})
+	s.Remove(id)
+	s.Remove(id) // no longer there
+	if _, _, ok := s.Device(id); ok || len(s.Clusters()) != 0 {
+		t.Errorf("still known, clusters %v", s.Clusters())
 	}
 }

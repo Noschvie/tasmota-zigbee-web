@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -93,10 +94,14 @@ func sentence(text string) string { return capitalize(text) + "." }
 
 func capitalize(text string) string { return strings.ToUpper(text[:1]) + text[1:] }
 
+// dialogKinds are the commands that are started from a dialog. Its error line
+// has the id "<kind>-error".
+var dialogKinds = []state.CommandKind{state.Name, state.Probe, state.Remove, state.ReadAttribute, state.WriteAttribute}
+
 // answerDevice answers with what the action was started from: a row of the
 // device list, the region of the device page, or a dialog.
 func (h *handler) answerDevice(w http.ResponseWriter, r *http.Request, status int, id string, kind state.CommandKind, problem string) {
-	if problem != "" && (kind == state.Name || kind == state.Probe) {
+	if problem != "" && slices.Contains(dialogKinds, kind) {
 		// The dialog stays open, so that what was typed is not lost.
 		w.Header().Set("HX-Retarget", "#"+string(kind)+"-error")
 		w.Header().Set("HX-Reswap", "innerHTML")

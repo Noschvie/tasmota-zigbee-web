@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +35,19 @@ type Device struct {
 	Forgotten bool
 	// Config is what ZbInfo says about the endpoints, e.g. "L01.2".
 	Config []string
+	// Values are further values that are reported ("Temperature"); all of them
+	// must be known to ZbInfo.
+	Values map[string]any
+	// Attributes can be read and written, by cluster and number ("0008/0011").
+	Attributes map[string]Attribute
+}
+
+// Attribute is an attribute that is only reported when it is read.
+type Attribute struct {
+	Name     string
+	Value    any // as sent by the device
+	Divider  float64
+	ReadOnly bool
 }
 
 // Endpoint is an endpoint with its clusters. One without clusters is listed
@@ -234,24 +249,35 @@ func (b *Bridge) sensor(name string, device *Device, fields map[string]any) {
 	if device.Name != "" {
 		fields["Name"] = device.Name
 	}
-	if device.Power != nil {
-		fields["Power"] = *device.Power
+	suffix := "" // ZbInfo names the endpoint, unless it is 1
+	if name == "ZbInfo" && len(device.Endpoints) > 0 && device.Endpoints[0].ID != 1 {
+		suffix = strconv.Itoa(device.Endpoints[0].ID)
 	}
-	if device.Dimmer != nil {
-		fields["Dimmer"] = *device.Dimmer
+	for name, value := range map[string]*int{"Power": device.Power, "Dimmer": device.Dimmer, "CT": device.CT} {
+		if value != nil {
+			fields[name+suffix] = *value
+		}
 	}
-	if device.CT != nil {
-		fields["CT"] = *device.CT
+	for name, value := range device.Values {
+		fields[name+suffix] = value
 	}
 	fields["LinkQuality"] = device.LinkQuality
 	payload, _ := json.Marshal(map[string]any{name: map[string]any{device.Short: fields}})
 	b.Publish("tele", "SENSOR", string(payload), false)
 }
 
+// endpoint is the first one, which gets the commands.
+func (d *Device) endpoint() int {
+	if len(d.Endpoints) == 0 {
+		return 1
+	}
+	return d.Endpoints[0].ID
+}
+
 func (b *Bridge) report(device *Device) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.sensor("ZbReceived", device, map[string]any{"Endpoint": 1})
+	b.sensor("ZbReceived", device, map[string]any{"Endpoint": device.endpoint()})
 }
 
 func (b *Bridge) command(name, payload string) {
@@ -304,6 +330,14 @@ func (b *Bridge) command(name, payload string) {
 		b.result(map[string]string{name: "Done"})
 	case name == "ZbSend":
 		b.send(payload)
+	case name == "ZbLeave" || name == "ZbForget":
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		known := b.find(payload) != nil
+		if name == "ZbForget" {
+			b.devices = slices.DeleteFunc(b.devices, func(d *Device) bool { return d.Short == payload })
+		}
+		b.result(map[string]string{name: map[bool]string{true: "Done", false: "Unknown device"}[known]})
 	case name == "ZbName":
 		short, text, _ := strings.Cut(payload, ",")
 		b.mu.Lock()
@@ -342,7 +376,10 @@ func (b *Bridge) send(payload string) {
 	var request struct {
 		Device string
 		Send   map[string]any
-		Read   map[string]bool
+		Read   any
+		Write  map[string]any
+
+		Endpoint, Cluster int
 	}
 	if json.Unmarshal([]byte(payload), &request) != nil {
 		b.result(map[string]string{"ZbSend": "Invalid JSON"})
@@ -362,6 +399,14 @@ func (b *Bridge) send(payload string) {
 		return
 	}
 	time.Sleep(b.Delay)
+	if number, ok := request.Read.(float64); ok {
+		b.read(device, fmt.Sprintf("%04X/%04X", request.Cluster, int(number)))
+		return
+	}
+	for key, value := range request.Write {
+		b.write(device, key, value)
+		return
+	}
 	b.mu.Lock()
 	for name, value := range request.Send {
 		number, isNumber := value.(float64)
@@ -387,9 +432,10 @@ func (b *Bridge) send(payload string) {
 	}
 	device.Forgotten = false
 	reported := *device
-	if request.Read != nil { // only the values that were asked for
+	if read, ok := request.Read.(map[string]any); ok { // only the values that were asked for
+		reported.Values = nil
 		for name, value := range map[string]**int{"Power": &reported.Power, "Dimmer": &reported.Dimmer, "CT": &reported.CT} {
-			if !request.Read[name] {
+			if read[name] != true {
 				*value = nil
 			}
 		}
@@ -401,6 +447,44 @@ func (b *Bridge) send(payload string) {
 	if !quiet {
 		b.report(&reported)
 	}
+}
+
+// read reports an attribute. Without it the bridge stays silent.
+func (b *Bridge) read(device *Device, key string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	attribute, ok := device.Attributes[key]
+	if !ok {
+		return
+	}
+	value := attribute.Value
+	if number, ok := value.(float64); ok && attribute.Divider > 0 {
+		value = number / attribute.Divider
+	}
+	payload, _ := json.Marshal(map[string]any{"ZbReceived": map[string]any{device.Short: map[string]any{
+		"Device": device.Short, attribute.Name: value, "Endpoint": device.endpoint(), "LinkQuality": device.LinkQuality}}})
+	b.Publish("tele", "SENSOR", string(payload), false)
+}
+
+// write changes an attribute ("0008/0011%20") and confirms it.
+func (b *Bridge) write(device *Device, key string, value any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	key, _, _ = strings.Cut(key, "%")
+	attribute, ok := device.Attributes[key]
+	status, text := 0, "SUCCESS"
+	switch {
+	case !ok:
+		status, text = 134, "UNSUPPORTED_ATTRIBUTE"
+	case attribute.ReadOnly:
+		status, text = 136, "READ_ONLY"
+	default:
+		attribute.Value = value
+		device.Attributes[key] = attribute
+	}
+	payload, _ := json.Marshal(map[string]any{"ZbResponse": map[string]any{"Device": device.Short, "Command": key[:4] + "_04",
+		"Status": status, "StatusMessage": text, "Endpoint": device.endpoint(), "LinkQuality": device.LinkQuality}})
+	b.Publish("tele", "RESULT", string(payload), false)
 }
 
 // MaxCT is the warmest color the simulated devices support; they choose it

@@ -123,13 +123,22 @@ type DeviceView struct {
 	StatusIndicator, StatusLabel string
 	Signal                       string
 	Power                        *bool
-	// Switchable is false for devices without the on/off cluster.
-	Switchable      bool
+	// Switchable is false for devices without the on/off cluster and for
+	// battery devices as long as their clusters are unknown.
+	Switchable bool
+	// Readings are the most important values of sensors in one line.
+	Readings        string
 	Locked, Running bool
 	Kind            state.CommandKind // of the last command
 	Error           string
 	Revision        string
 	SortKey         string
+}
+
+// hasBattery reports whether a device has reported the state of its battery.
+// Such devices are sensors and remote controls, hardly ever switches.
+func hasBattery(d state.Device) bool {
+	return slices.ContainsFunc(d.Values, func(v state.Value) bool { return strings.HasPrefix(v.Name, "Battery") })
 }
 
 func (h *handler) deviceView(d state.Device, b state.Bridge) DeviceView {
@@ -142,12 +151,13 @@ func (h *handler) deviceView(d state.Device, b state.Bridge) DeviceView {
 		StatusIndicator: "muted", StatusLabel: "Unknown",
 		Signal:     "–",
 		Power:      d.Power,
-		Switchable: d.Power != nil || clusterSupport(d, clusterOnOff) != unsupported,
+		Switchable: d.Power != nil || controllable(d, clusterOnOff, !hasBattery(d)),
 		Running:    d.Command.Phase == state.Running,
 		Kind:       d.Command.Kind,
 		Error:      d.Command.Error,
 		Revision:   strconv.FormatUint(d.Revision, 10),
 	}
+	_, view.Readings = h.readingViews(d)
 	view.SortKey = strings.ToLower(view.Label) + " " + d.ID
 	view.Locked = view.Running || !b.Controllable()
 	if d.Reachable != nil {
@@ -204,6 +214,8 @@ type DetailView struct {
 	Endpoints  []EndpointView
 	// ClustersKnown is false until all endpoints have been described.
 	ClustersKnown bool
+	Readings      []ReadingView
+	Values        []ValueView
 }
 
 // Title is the name of the device.
@@ -278,6 +290,8 @@ func (h *handler) detailView(id string) DetailView {
 	view.Known, view.Device = true, h.deviceView(d, snapshot.Bridge)
 	view.Brightness, view.ColorTemp = sliders(d)
 	view.ClustersKnown = clustersKnown(d)
+	view.Readings, _ = h.readingViews(d)
+	view.Values = h.valueViews(d)
 	for _, endpoint := range d.Endpoints {
 		e := EndpointView{Number: strconv.Itoa(endpoint.ID), Hex: fmt.Sprintf("0x%02X", endpoint.ID)}
 		if endpoint.ID == tasmota.EndpointGreenPower {

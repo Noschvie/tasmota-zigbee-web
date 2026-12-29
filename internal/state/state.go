@@ -80,6 +80,10 @@ const (
 	Refresh CommandKind = "refresh"
 	Probe   CommandKind = "probe"
 	Join    CommandKind = "pairing"
+	Remove  CommandKind = "remove"
+	// The next two are about any attribute of a device.
+	ReadAttribute  CommandKind = "read-attribute"
+	WriteAttribute CommandKind = "write-attribute"
 )
 
 // CommandStatus is the last command for a device or for pairing.
@@ -114,6 +118,17 @@ func (t ClusterTable) clone() ClusterTable {
 	return copied
 }
 
+// Value is the last reported value of an attribute.
+type Value struct {
+	tasmota.Value
+	// At is when the device reported it; zero if it is from the memory of the
+	// bridge.
+	At time.Time
+}
+
+// maxValues limits the values of a device, which come from outside.
+const maxValues = 200
+
 // Device is the last reported state of a device. Nil means not reported.
 type Device struct {
 	// ID is the IEEE address, or the short address while the IEEE address is
@@ -128,10 +143,13 @@ type Device struct {
 	Power        *bool
 	Dimmer       *int // 0 to 254
 	CT           *int // mired
-	LinkQuality  *int
-	Light        *int // light type, see tasmota.DeviceReport
-	Reachable    *bool
-	Command      CommandStatus
+	// Values are all reported values, sorted by endpoint and name. Never change
+	// them, they are shared.
+	Values      []Value
+	LinkQuality *int
+	Light       *int // light type, see tasmota.DeviceReport
+	Reachable   *bool
+	Command     CommandStatus
 	// Revision grows with every change that affects how the device is shown,
 	// so a browser can drop a late answer that is older than what it shows.
 	Revision uint64
@@ -314,6 +332,7 @@ func (s *Store) Report(report tasmota.DeviceReport) (complete bool) {
 	merge(&device.Power, report.Power)
 	merge(&device.Dimmer, report.Dimmer)
 	merge(&device.CT, report.CT)
+	device.Values = mergeValues(device.Values, report)
 	merge(&device.Light, report.Light)
 	merge(&device.LinkQuality, report.LinkQuality)
 	merge(&device.Reachable, report.Reachable)
@@ -325,6 +344,31 @@ func (s *Store) Report(report tasmota.DeviceReport) (complete bool) {
 	s.mu.Unlock()
 	s.changed(changed)
 	return complete
+}
+
+// mergeValues returns the known values with the reported ones. The memory of
+// the bridge does not replace the time of a value it only repeats.
+func mergeValues(known []Value, report tasmota.DeviceReport) []Value {
+	if len(report.Values) == 0 {
+		return known
+	}
+	var at time.Time
+	if report.Live {
+		at = time.Now()
+	}
+	values := slices.Clone(known)
+	for _, value := range report.Values {
+		i, found := slices.BinarySearchFunc(values, value, func(a Value, b tasmota.Value) int {
+			return cmp.Or(cmp.Compare(a.Endpoint, b.Endpoint), cmp.Compare(a.Name, b.Name))
+		})
+		switch {
+		case !found && len(values) < maxValues:
+			values = slices.Insert(values, i, Value{value, at})
+		case found && (report.Live || values[i].Text != value.Text):
+			values[i] = Value{value, at}
+		}
+	}
+	return values
 }
 
 // endpoints returns the known endpoints of a device and the reported ones,
@@ -370,6 +414,19 @@ func (s *Store) SetClusters(report tasmota.ClusterReport) bool {
 	s.mu.Unlock()
 	s.changed(changed)
 	return true
+}
+
+// Remove forgets a device and its clusters.
+func (s *Store) Remove(id string) {
+	s.mu.Lock()
+	_, ok := s.devices[id]
+	delete(s.devices, id)
+	delete(s.clusters, id)
+	s.revision++
+	s.mu.Unlock()
+	if ok {
+		s.changed([]string{id})
+	}
 }
 
 // Clusters returns a copy of all known clusters.
@@ -451,6 +508,7 @@ func sameDevice(a, b Device) bool {
 	return a.ID == b.ID && a.ShortAddress == b.ShortAddress && a.IEEEAddress == b.IEEEAddress && a.Name == b.Name &&
 		a.Model == b.Model && a.Manufacturer == b.Manufacturer && sameValue(a.Power, b.Power) &&
 		sameValue(a.Dimmer, b.Dimmer) && sameValue(a.CT, b.CT) && slices.EqualFunc(a.Endpoints, b.Endpoints, sameEndpoint) &&
+		slices.Equal(a.Values, b.Values) &&
 		sameValue(a.Light, b.Light) && sameValue(a.LinkQuality, b.LinkQuality) && sameValue(a.Reachable, b.Reachable)
 }
 
