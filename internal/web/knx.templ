@@ -4,7 +4,9 @@
 package web
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
 )
@@ -93,27 +95,80 @@ templ knxDialog(view DetailView) {
 	</dialog>
 }
 
+// The data types that a field can take, as sent by app.js.
+const (
+	useSwitch     = "switch"
+	useBrightness = "brightness"
+)
+
 // knxFields are the fields of the dialog. Without a brightness, only switching
 // can be linked.
-templ knxFields(link knx.Link, dimmable bool) {
-	@knxField("switch", "Switch, from KNX (1.001)", link.Switch)
-	@knxField("switch-status", "Switch status, to KNX (1.001)", link.SwitchStatus)
+templ knxFields(link knx.LinkStatus, dimmable bool) {
+	@knxField("switch", "Switch, from KNX (1.001)", useSwitch, link.SwitchState)
+	@knxField("switch-status", "Switch status, to KNX (1.001)", useSwitch, link.SwitchStatusState)
 	if dimmable {
 		<label class="field">
 			<span>Brightness when switched on, in percent (optional)</span>
-			<input type="text" name="on-brightness" value={ onBrightness(link) } inputmode="numeric" maxlength="3" autocomplete="off"/>
+			<input type="text" name="on-brightness" value={ onBrightness(link.Link) } inputmode="numeric" maxlength="3" autocomplete="off"/>
 		</label>
-		@knxField("brightness", "Brightness in percent, from KNX (5.001)", link.Brightness)
-		@knxField("brightness-status", "Brightness status, to KNX (5.001)", link.BrightnessStatus)
+		@knxField("brightness", "Brightness in percent, from KNX (5.001)", useBrightness, link.BrightnessState)
+		@knxField("brightness-status", "Brightness status, to KNX (5.001)", useBrightness, link.BrightnessStatusState)
 	}
 	<p class="hint">Leave out what you do not need; empty fields end the link. A status needs an address of its own, which nothing else writes to.</p>
 }
 
-templ knxField(name, label, value string) {
-	<label class="field">
-		<span>{ label }</span>
-		<input type="text" name={ name } value={ value } maxlength="8" placeholder="1/2/3" autocomplete="off"/>
-	</label>
+// knxField is a text field with a list of the group addresses of the gateway;
+// app.js fills and opens the list. An address can also be typed.
+templ knxField(name, label, use string, address knx.AddressStatus) {
+	<div class="field lookup" data-lookup={ string(appURL(ctx, "/knx/datapoints?use="+use)) }>
+		<label for={ "knx-" + name }>{ label }</label>
+		<div class="lookup-input">
+			<input
+				type="text"
+				id={ "knx-" + name }
+				name={ name }
+				value={ address.Address }
+				maxlength="100"
+				placeholder="Name, data type or 1/2/3"
+				autocomplete="off"
+				autocapitalize="off"
+				autocorrect="off"
+				spellcheck="false"
+				role="combobox"
+				aria-autocomplete="list"
+				aria-expanded="false"
+				aria-controls={ "knx-" + name + "-list" }
+				aria-describedby={ "knx-" + name + "-title" }
+			/>
+			<span class="lookup-caret" aria-hidden="true">▾</span>
+		</div>
+		<span class="lookup-title" id={ "knx-" + name + "-title" }>{ address.Title }</span>
+		<div class="lookup-list" id={ "knx-" + name + "-list" } hidden></div>
+	</div>
+}
+
+// knxChoices is the content of the list.
+templ knxChoices(choices KNXChoices) {
+	if choices.Problem != "" {
+		<p class="lookup-note failed" role="alert">The list is not available: { choices.Problem }. You can still type an address.</p>
+	} else {
+		<div role="listbox" aria-label="Group addresses">
+			for _, point := range choices.Points {
+				<div class="lookup-option" role="option" aria-selected="false" data-address={ point.Address } data-title={ point.Title }>
+					<span class="lookup-name">{ point.Title }</span>
+					<span class="lookup-meta">
+						<code>{ point.Address }</code>
+						if point.Type != "" {
+							<span>{ point.Type }</span>
+						} else {
+							<span>No data type</span>
+						}
+					</span>
+				</div>
+			}
+		</div>
+		<p class="lookup-note" role="status">{ choices.note() }</p>
+	}
 }
 
 func onBrightness(link knx.Link) string {
@@ -121,4 +176,19 @@ func onBrightness(link knx.Link) string {
 		return ""
 	}
 	return strconv.Itoa(link.OnBrightness)
+}
+
+// note says what the list leaves out.
+func (c KNXChoices) note() string {
+	var notes []string
+	switch {
+	case len(c.Points) == 0:
+		notes = append(notes, "No group address found.")
+	case c.More > 0:
+		notes = append(notes, fmt.Sprintf("%d more. Type to narrow the list.", c.More))
+	}
+	if c.Unsuitable > 0 {
+		notes = append(notes, fmt.Sprintf("Hidden because of another data type: %d.", c.Unsuitable))
+	}
+	return strings.Join(notes, " ")
 }

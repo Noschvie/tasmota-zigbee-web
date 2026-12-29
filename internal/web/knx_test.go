@@ -4,9 +4,12 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,13 +22,20 @@ type fakeKNX struct {
 	status knx.Status
 	link   knx.LinkStatus
 	err    error
+	points []knx.Datapoint
+	search string
 }
 
-func (f *fakeKNX) Status() knx.Status         { return f.status }
+func (f *fakeKNX) Status() knx.Status { return f.status }
+func (f *fakeKNX) Datapoints(_ context.Context, search string) ([]knx.Datapoint, error) {
+	f.search = search
+	return f.points, f.err
+}
 func (f *fakeKNX) Link(string) knx.LinkStatus { return f.link }
 func (f *fakeKNX) SetLink(_ string, link knx.Link) error {
 	if f.err == nil {
 		f.link.Link = link
+		f.link.SwitchState.Address, f.link.SwitchStatusState.Address = link.Switch.Address, link.SwitchStatus.Address
 	}
 	return f.err
 }
@@ -50,16 +60,17 @@ func TestKNX(t *testing.T) {
 
 	form := url.Values{"csrf_token": {token(t, page)}, "switch": {"1/1/1"}, "switch-status": {"1/1/2"}}
 	w := postFrom(handler, "live", lampPath+"/knx", form)
-	if want := (knx.Link{Switch: "1/1/1", SwitchStatus: "1/1/2"}); w.Code != 202 || module.link.Link != want {
+	if want := (knx.Link{Switch: knx.At("1/1/1"), SwitchStatus: knx.At("1/1/2")}); w.Code != 202 || module.link.Link != want {
 		t.Errorf("status %d, link %+v", w.Code, module.link.Link)
 	}
+	contains(t, get(handler, lampPath+"/knx").Body.String(), `data-lookup="/knx/datapoints?use=switch"`)
 	module.link.SwitchState = knx.AddressStatus{Address: "1/1/1", Title: "<b>Button</b>", Waiting: true}
 	module.link.SwitchStatusState = knx.AddressStatus{Address: "1/1/2", Problem: "Not writable."}
 	module.link.Dropped = "Too late."
 	page = get(handler, lampPath).Body.String()
 	contains(t, page, "&lt;b&gt;Button&lt;/b&gt;", "Waiting", "Not writable.", "Too late.", "Gateway gone.")
 	fields := get(handler, lampPath+"/knx").Body.String()
-	contains(t, fields, `value="1/1/1"`, `value="1/1/2"`)
+	contains(t, fields, `value="1/1/1"`, `value="1/1/2"`, "&lt;b&gt;Button&lt;/b&gt;")
 	lacks(t, fields, `name="brightness"`) // the lamp can only be switched
 
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Dimmer: ptr(120)})
@@ -86,4 +97,27 @@ func TestKNX(t *testing.T) {
 	if w := post(handler, lampPath+"/knx", form); w.Code != 403 {
 		t.Errorf("without token: status %d", w.Code)
 	}
+}
+
+func TestKNXDatapoints(t *testing.T) {
+	_, store, fake, hub := setup(t, "")
+	module := &fakeKNX{points: []knx.Datapoint{
+		{Address: "1/1/1", Title: "<b>Button</b>", Type: "1.001"}, {Address: "1/1/3", Title: "Level", Type: "5.001"}, {Address: "1/1/7", Title: "Untyped"}}}
+	handler := NewHandler(Dependencies{State: store, Commands: fake, Live: hub, KNX: module, Logger: slog.New(slog.DiscardHandler)})
+
+	list := get(handler, "/knx/datapoints?use=switch&q=a+b").Body.String()
+	contains(t, list, `data-address="1/1/1"`, "&lt;b&gt;Button&lt;/b&gt;", `data-address="1/1/7"`, "No data type", "another data type: 1.")
+	lacks(t, list, "Level")
+	if module.search != "a b" {
+		t.Errorf("search %q", module.search)
+	}
+	list = get(handler, "/knx/datapoints?use=brightness").Body.String()
+	contains(t, list, "Level", "Untyped")
+	lacks(t, list, "Button")
+
+	module.points = slices.Repeat(module.points[:1], maxChoices+5)
+	contains(t, get(handler, "/knx/datapoints?use=switch").Body.String(), "5 more.")
+	contains(t, get(handler, "/knx/datapoints?use=brightness").Body.String(), "No group address found.")
+	module.err = errors.New("gateway <gone>")
+	contains(t, get(handler, "/knx/datapoints?use=switch").Body.String(), "gateway &lt;gone&gt;", "still type an address")
 }

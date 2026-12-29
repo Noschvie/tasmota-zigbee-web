@@ -7,6 +7,7 @@
 package knx
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -14,12 +15,35 @@ import (
 	"strings"
 )
 
-// Link holds the group addresses of a device ("1/2/3"); "" is not used.
+// Ref refers to a datapoint of the gateway. The group address is an attribute
+// of the datapoint: it can change in ETS, while the datapoint stays the same.
+type Ref struct {
+	// Datapoint is the ID in the gateway. It is "" until the gateway was asked
+	// for the address.
+	Datapoint string `json:"datapoint,omitempty"`
+	// Address is the last known group address ("1/2/3"); "" is no reference.
+	Address string `json:"address"`
+}
+
+// At refers to the datapoint that has a group address.
+func At(address string) Ref { return Ref{Address: address} }
+
+// UnmarshalJSON also reads the files of older versions, which only have the
+// group address.
+func (r *Ref) UnmarshalJSON(data []byte) error {
+	if json.Unmarshal(data, &r.Address) == nil {
+		return nil
+	}
+	type plain Ref
+	return json.Unmarshal(data, (*plain)(r))
+}
+
+// Link holds the datapoints of a device.
 type Link struct {
-	Switch           string `json:"switch,omitempty"`           // DPT 1, from the bus
-	SwitchStatus     string `json:"switchStatus,omitempty"`     // DPT 1, to the bus
-	Brightness       string `json:"brightness,omitempty"`       // DPT 5.001, from the bus
-	BrightnessStatus string `json:"brightnessStatus,omitempty"` // DPT 5.001, to the bus
+	Switch           Ref `json:"switch,omitzero"`           // DPT 1, from the bus
+	SwitchStatus     Ref `json:"switchStatus,omitzero"`     // DPT 1, to the bus
+	Brightness       Ref `json:"brightness,omitzero"`       // DPT 5.001, from the bus
+	BrightnessStatus Ref `json:"brightnessStatus,omitzero"` // DPT 5.001, to the bus
 	// OnBrightness is the brightness in percent that a telegram to switch on
 	// sets; 0 leaves it to the device.
 	OnBrightness int `json:"onBrightness,omitempty"`
@@ -28,12 +52,25 @@ type Link struct {
 // Links are the links by IEEE address of the device.
 type Links map[string]Link
 
+// refs are the used references of a link; they can be changed.
+func (l *Link) refs() []*Ref {
+	return slices.DeleteFunc([]*Ref{&l.Switch, &l.Brightness, &l.SwitchStatus, &l.BrightnessStatus},
+		func(r *Ref) bool { return r.Address == "" })
+}
+
+// The group addresses of a link.
 func (l Link) commands() []string { return used(l.Switch, l.Brightness) }
 func (l Link) status() []string   { return used(l.SwitchStatus, l.BrightnessStatus) }
 func (l Link) all() []string      { return slices.Concat(l.commands(), l.status()) }
 
-func used(addresses ...string) []string {
-	return slices.DeleteFunc(addresses, func(a string) bool { return a == "" })
+func used(refs ...Ref) []string {
+	var addresses []string
+	for _, ref := range refs {
+		if ref.Address != "" {
+			addresses = append(addresses, ref.Address)
+		}
+	}
+	return addresses
 }
 
 var addressRe = regexp.MustCompile(`^(\d{1,2})/(\d)/(\d{1,3})$`)
@@ -58,16 +95,16 @@ func parseAddress(text string) (string, error) {
 
 // normalize checks the addresses of a link.
 func (l Link) normalize() (Link, error) {
-	for _, address := range []*string{&l.Switch, &l.SwitchStatus, &l.Brightness, &l.BrightnessStatus} {
+	for _, ref := range l.refs() {
 		var err error
-		if *address, err = parseAddress(*address); err != nil {
+		if ref.Address, err = parseAddress(ref.Address); err != nil {
 			return Link{}, err
 		}
 	}
 	if l.OnBrightness < 0 || l.OnBrightness > 100 {
 		return Link{}, fmt.Errorf("the brightness when switched on must be between 1 and 100 percent")
 	}
-	if l.OnBrightness > 0 && l.Switch == "" {
+	if l.OnBrightness > 0 && l.Switch.Address == "" {
 		return Link{}, fmt.Errorf("the brightness when switched on needs a group address for switching")
 	}
 	all := l.all()

@@ -45,6 +45,10 @@ const (
 // errNoAddress means that the gateway does not know a group address.
 var errNoAddress = errors.New("the gateway does not know this group address: it is missing in its ETS project")
 
+// errNoDatapoint means that a datapoint has gone. Its address is not used
+// instead: it may belong to something else by now.
+var errNoDatapoint = errors.New("the datapoint is gone from the ETS project of the gateway: choose the group address again")
+
 // statusError is an answer of the gateway that is not a success.
 type statusError struct {
 	status int
@@ -208,19 +212,31 @@ type datapoint struct {
 	} `json:"meta"`
 }
 
-func (c *client) lookup(ctx context.Context, address string) (datapoint, error) {
+// lookup asks for the datapoint of a reference, or for the one with its
+// address if the datapoint is not known yet.
+func (c *client) lookup(ctx context.Context, ref Ref) (datapoint, error) {
+	query, missing := url.Values{"filter[ga]": {ref.Address}}, errNoAddress
+	if ref.Datapoint != "" {
+		query, missing = url.Values{"filter[datapointId]": {ref.Datapoint}}, errNoDatapoint
+	}
 	var answer struct {
 		Data []datapoint `json:"data"`
 	}
-	if err := c.api(ctx, http.MethodGet, "datapoints", url.Values{"filter[ga]": {address}}, scopeRead, nil, &answer); err != nil {
+	if err := c.api(ctx, http.MethodGet, "datapoints", query, scopeRead, nil, &answer); err != nil {
 		return datapoint{}, err
 	}
 	for _, point := range answer.Data {
-		if point.Meta.GA == address && point.ID != "" {
-			return point, nil
+		if point.ID == "" || ref.Datapoint != "" && point.ID != ref.Datapoint || ref.Datapoint == "" && point.Meta.GA != ref.Address {
+			continue
 		}
+		address, err := parseAddress(point.Meta.GA)
+		if err != nil || address == "" {
+			break
+		}
+		point.Meta.GA = address
+		return point, nil
 	}
-	return datapoint{}, errNoAddress
+	return datapoint{}, missing
 }
 
 // write sends a value to the bus. It uses the list endpoint: the one for a
@@ -236,8 +252,8 @@ func (c *client) write(ctx context.Context, id, value string) error {
 
 // telegram is a value from the bus.
 type telegram struct {
-	address, value, dpt string
-	stamp               string // when the gateway received it
+	datapoint, address, value, dpt string
+	stamp                          string // when the gateway received it
 }
 
 // session is one WebSocket connection.
@@ -308,6 +324,7 @@ func (s *session) read() {
 		switch message.Type {
 		case "update":
 			var updates []struct {
+				ID         string `json:"id"`
 				Attributes struct {
 					Value     any    `json:"value"`
 					Timestamp string `json:"timestamp"`
@@ -321,7 +338,7 @@ func (s *session) read() {
 				continue
 			}
 			for _, u := range updates {
-				s.receive(telegram{u.Meta.GA, fmt.Sprint(u.Attributes.Value), u.Meta.DPT, u.Attributes.Timestamp})
+				s.receive(telegram{u.ID, u.Meta.GA, fmt.Sprint(u.Attributes.Value), u.Meta.DPT, u.Attributes.Timestamp})
 			}
 		case "subscribed":
 			var points []datapoint

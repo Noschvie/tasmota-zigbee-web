@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
 )
 
@@ -82,5 +83,24 @@ func TestGroups(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "clusters.json")); err == nil {
 		t.Error("groups saved as clusters")
+	}
+}
+
+// Files of older versions have group addresses instead of datapoints.
+func TestKNX(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"version":1,"links":{"0x000D6F00AABBCCDD":{"switch":"1/1/1","onBrightness":20}}}`
+	if err := os.WriteFile(filepath.Join(dir, "knx.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := knx.Links{"0x000D6F00AABBCCDD": {Switch: knx.At("1/1/1"), OnBrightness: 20}}
+	for range 2 { // the old file, then a new one
+		if got, err := KNX(dir).Load(); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("loaded %v, %v, want %v", got, err, want)
+		}
+		want = knx.Links{"0x000D6F00AABBCCDD": {Switch: knx.Ref{Datapoint: "id", Address: "1/1/1"}}}
+		if err := KNX(dir).Save(want); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

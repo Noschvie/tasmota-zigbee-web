@@ -82,8 +82,45 @@ func (h *handler) knxForm(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	link := h.KNX.Link(device.ID).Link
-	h.render(w, r, http.StatusOK, knxFields(link, device.Dimmable() || link.Brightness != "" || link.BrightnessStatus != "" || link.OnBrightness > 0))
+	status := h.KNX.Link(device.ID)
+	link := status.Link
+	h.render(w, r, http.StatusOK, knxFields(status, device.Dimmable() || link.Brightness.Address != "" || link.BrightnessStatus.Address != "" || link.OnBrightness > 0))
+}
+
+// maxChoices limits the list below a field; nobody scrolls further.
+const maxChoices = 100
+
+// KNXChoices are the group addresses offered for a field.
+type KNXChoices struct {
+	Points []knx.Datapoint
+	// More were found, but are not shown. Unsuitable have another data type.
+	More, Unsuitable int
+	Problem          string
+}
+
+// knxDatapoints answers with the list below a field for a group address.
+func (h *handler) knxDatapoints(w http.ResponseWriter, r *http.Request) {
+	use := knx.ForSwitch
+	if r.FormValue("use") == useBrightness {
+		use = knx.ForBrightness
+	}
+	var choices KNXChoices
+	points, err := h.KNX.Datapoints(r.Context(), r.FormValue("q"))
+	if err != nil {
+		h.Logger.Warn("the group addresses of the KNX gateway could not be read", "error", err.Error())
+		choices.Problem = err.Error()
+	}
+	for _, point := range points {
+		switch {
+		case !point.Suits(use):
+			choices.Unsuitable++
+		case len(choices.Points) == maxChoices:
+			choices.More++
+		default:
+			choices.Points = append(choices.Points, point)
+		}
+	}
+	h.render(w, r, http.StatusOK, knxChoices(choices))
 }
 
 func (h *handler) setKNX(w http.ResponseWriter, r *http.Request) {
@@ -101,8 +138,8 @@ func (h *handler) setKNX(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		return h.KNX.SetLink(id, knx.Link{OnBrightness: on,
-			Switch: r.PostForm.Get("switch"), SwitchStatus: r.PostForm.Get("switch-status"),
-			Brightness: r.PostForm.Get("brightness"), BrightnessStatus: r.PostForm.Get("brightness-status"),
+			Switch: knx.At(r.PostForm.Get("switch")), SwitchStatus: knx.At(r.PostForm.Get("switch-status")),
+			Brightness: knx.At(r.PostForm.Get("brightness")), BrightnessStatus: knx.At(r.PostForm.Get("brightness-status")),
 		})
 	})
 	if problem != "" {

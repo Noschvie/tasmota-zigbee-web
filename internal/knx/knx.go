@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,6 +66,10 @@ type Module struct {
 	outdated  chan struct{} // a status may have to be sent
 
 	saving sync.Mutex // held while links are changed
+
+	listing  sync.Mutex // held while the gateway is asked for all datapoints
+	listed   []Datapoint
+	listedAt time.Time
 
 	mu        sync.Mutex
 	links     Links
@@ -172,11 +175,12 @@ func (m *Module) Link(id string) LinkStatus {
 			Waiting: command && m.status.Connected && a.problem == "" && a.point.ID != "" && !a.followed}
 	}
 	return LinkStatus{Link: link, Dropped: m.dropped[id],
-		SwitchState: describe(link.Switch, true), SwitchStatusState: describe(link.SwitchStatus, false),
-		BrightnessState: describe(link.Brightness, true), BrightnessStatusState: describe(link.BrightnessStatus, false)}
+		SwitchState: describe(link.Switch.Address, true), SwitchStatusState: describe(link.SwitchStatus.Address, false),
+		BrightnessState: describe(link.Brightness.Address, true), BrightnessStatusState: describe(link.BrightnessStatus.Address, false)}
 }
 
 // SetLink changes the link of a device and stores it; an empty one removes it.
+// The datapoints are looked up again by their addresses.
 func (m *Module) SetLink(id string, link Link) error {
 	link, err := link.normalize()
 	if err != nil {
@@ -373,25 +377,19 @@ func (m *Module) hold(ctx context.Context, s *session, until time.Time) error {
 	}
 }
 
-// follow asks the gateway for unknown addresses and subscribes to those that
-// carry commands. all asks for all addresses again: the ETS project in the
+// follow asks the gateway for unknown datapoints and subscribes to those that
+// carry commands. all asks for all of them again: the ETS project in the
 // gateway may have changed.
 func (m *Module) follow(ctx context.Context, s *session, all bool) error {
-	m.mu.Lock()
-	names := slices.Sorted(maps.Keys(m.addresses))
-	m.mu.Unlock()
-	for _, name := range names {
-		if _, err := m.point(ctx, name, all); err != nil && !errors.Is(err, errNoAddress) {
-			return err
-		}
+	if err := m.resolve(ctx, all); err != nil {
+		return err
 	}
-
 	m.mu.Lock()
-	missing := map[string]string{} // addresses by datapoint
+	missing := map[string]bool{} // datapoints
 	for _, link := range m.links {
 		for _, name := range link.commands() {
 			if id := m.addresses[name].point.ID; id != "" && !s.followed[id] {
-				missing[id] = name
+				missing[id] = true
 			}
 		}
 	}
@@ -414,63 +412,97 @@ func (m *Module) follow(ctx context.Context, s *session, all bool) error {
 	return nil
 }
 
-// point returns the datapoint of an address, from the gateway if it is not
-// known yet or again is true.
-func (m *Module) point(ctx context.Context, name string, again bool) (datapoint, error) {
+// resolve asks the gateway for the datapoints of the links, unless they are
+// known and all is false. A link that only has an address gets its datapoint,
+// and one whose datapoint has a new address gets that.
+func (m *Module) resolve(ctx context.Context, all bool) error {
 	m.mu.Lock()
-	a := m.addresses[name]
-	if a == nil { // unlinked meanwhile
-		m.mu.Unlock()
-		return datapoint{}, errNoAddress
+	answers := map[Ref]datapoint{}
+	for _, link := range m.links {
+		for _, ref := range link.refs() {
+			if all || ref.Datapoint == "" || m.addresses[ref.Address].point.ID != ref.Datapoint {
+				answers[*ref] = datapoint{}
+			}
+		}
 	}
-	known := a.point
 	m.mu.Unlock()
-	if known.ID != "" && !again {
-		return known, nil
+	if len(answers) == 0 {
+		return nil
 	}
-	point, err := m.client.lookup(ctx, name)
-	if err != nil && !errors.Is(err, errNoAddress) {
-		return datapoint{}, err
+	problems := map[Ref]string{}
+	for ref := range answers {
+		point, err := m.client.lookup(ctx, ref)
+		if err != nil {
+			if !errors.Is(err, errNoAddress) && !errors.Is(err, errNoDatapoint) {
+				return err
+			}
+			problems[ref] = sentence(err)
+		}
+		answers[ref] = point
 	}
-	problem := ""
-	if err != nil {
-		problem = sentence(err)
-	}
+
+	// The links may have changed meanwhile; new references wait for the next call.
+	m.saving.Lock()
+	defer m.saving.Unlock()
 	m.mu.Lock()
-	if m.addresses[name] == nil {
-		m.mu.Unlock()
-		return datapoint{}, errNoAddress
-	}
-	a = m.addresses[name]
-	if problem == "" {
-		problem = m.wrongType(name, point.Meta.DPT)
-	}
-	changed := a.point != point || a.problem != problem
-	a.point, a.problem = point, problem
-	ids := m.linkedTo(name)
+	before := m.links // replaced, never changed
 	m.mu.Unlock()
-	if changed {
-		m.changed(ids...)
+	links := Links{}
+	refs := map[Ref]Ref{} // new by old
+	for id, link := range before {
+		for _, ref := range link.refs() {
+			old := *ref
+			if point := answers[old]; point.ID != "" {
+				*ref = Ref{Datapoint: point.ID, Address: point.Meta.GA}
+			}
+			refs[old] = *ref
+		}
+		links[id] = link
 	}
-	return point, err
+	if !maps.Equal(links, before) {
+		if err := m.Save(links); err != nil { // it can be found out again
+			m.Logger.Warn("the KNX datapoints could not be saved", "error", err.Error())
+		}
+	}
+
+	var changed []string
+	m.mu.Lock()
+	known := m.addresses
+	m.links, m.addresses = links, map[string]*address{}
+	for old, ref := range refs {
+		if m.addresses[ref.Address] != nil && problems[old] != "" {
+			continue // another link knows the datapoint with this address
+		}
+		a := *known[old.Address]
+		if old.Address != ref.Address {
+			m.Logger.Info("a KNX datapoint has a new group address", "old", old.Address, "new", ref.Address)
+			delete(m.sent, old.Address)
+			delete(m.sent, ref.Address)
+		}
+		if point, asked := answers[old]; asked {
+			problem := cmp.Or(problems[old], m.wrongType(ref.Address, point.Meta.DPT))
+			if point != a.point || problem != a.problem || old != ref {
+				changed = append(changed, m.linkedTo(ref.Address)...)
+			}
+			a.point, a.problem = point, problem
+		}
+		m.addresses[ref.Address] = &a
+	}
+	m.mu.Unlock()
+	if len(changed) > 0 {
+		signal(m.outdated) // a status may have waited for its datapoint
+	}
+	m.changed(changed...)
+	return nil
 }
 
-var dptRe = regexp.MustCompile(`^(?:DPS?T-)?(\d+)(?:[.-](\d+))?$`)
-
-// wrongType checks the data type of the ETS project; mu is held. Types can
-// also have names, about which nothing is said.
+// wrongType checks the data type of the ETS project; mu is held.
 func (m *Module) wrongType(name, dpt string) string {
-	match := dptRe.FindStringSubmatch(dpt)
-	if match == nil {
-		return ""
-	}
-	number, _ := strconv.Atoi(match[1])
-	sub, _ := strconv.Atoi(match[2])
 	for _, link := range m.links {
-		if (name == link.Switch || name == link.SwitchStatus) && number != 1 {
+		if (name == link.Switch.Address || name == link.SwitchStatus.Address) && !suits(dpt, ForSwitch) {
 			return fmt.Sprintf("The data type is %s, but switching needs %s.", dpt, dptSwitch)
 		}
-		if (name == link.Brightness || name == link.BrightnessStatus) && (number != 5 || sub > 1) {
+		if (name == link.Brightness.Address || name == link.BrightnessStatus.Address) && !suits(dpt, ForBrightness) {
 			return fmt.Sprintf("The data type is %s, but the brightness needs %s.", dpt, dptBrightness)
 		}
 	}
@@ -498,6 +530,12 @@ func (m *Module) setConnected(connected bool, problem string) {
 // it, and it does not send the last value after a subscription.
 func (m *Module) received(t telegram) {
 	m.mu.Lock()
+	for name, a := range m.addresses {
+		if t.datapoint != "" && a.point.ID == t.datapoint {
+			t.address = name // may have a new one that is not known here yet
+			break
+		}
+	}
 	a := m.addresses[t.address]
 	if a == nil || t.stamp != "" && t.stamp == a.stamp { // unlinked, or twice while the connection is renewed
 		m.mu.Unlock()
@@ -517,9 +555,9 @@ func (m *Module) received(t telegram) {
 		var r request
 		var err error
 		switch t.address {
-		case link.Switch:
+		case link.Switch.Address:
 			r, a.value, err = switchRequest(t)
-		case link.Brightness:
+		case link.Brightness.Address:
 			r, a.value, err = brightnessRequest(t)
 		default:
 			continue
@@ -661,7 +699,10 @@ func (m *Module) sendValue(ctx context.Context, id string, link Link, name strin
 	if skip {
 		return true
 	}
-	point, err := m.point(ctx, name, false)
+	point, err := m.point(ctx, name)
+	if err == nil && point.ID == "" {
+		return true // the link has changed; resolve wakes sendStatus
+	}
 	if err == nil {
 		err = m.client.write(ctx, point.ID, value)
 	}
@@ -686,19 +727,43 @@ func (m *Module) sendValue(ctx context.Context, id string, link Link, name strin
 	return err == nil
 }
 
+// point returns the datapoint of an address in the links, from the gateway if
+// it is not known yet.
+func (m *Module) point(ctx context.Context, name string) (datapoint, error) {
+	known := func() (point datapoint, problem string) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if a := m.addresses[name]; a != nil {
+			return a.point, a.problem
+		}
+		return datapoint{}, ""
+	}
+	if point, _ := known(); point.ID != "" {
+		return point, nil
+	}
+	if err := m.resolve(ctx, false); err != nil {
+		return datapoint{}, err
+	}
+	point, problem := known()
+	if point.ID == "" && problem != "" {
+		return point, errors.New(strings.TrimSuffix(problem, "."))
+	}
+	return point, nil
+}
+
 // statusValue is the reported value for the gateway and for people, "" if the
 // device has not reported it. As usual for KNX, a lamp that is off has the
 // brightness 0.
 func statusValue(d state.Device, link Link, address string) (value, shown string) {
 	switch {
-	case address == link.SwitchStatus && d.Power != nil:
+	case address == link.SwitchStatus.Address && d.Power != nil:
 		if *d.Power {
 			return "1", "On"
 		}
 		return "0", "Off"
-	case address == link.BrightnessStatus && d.Power != nil && !*d.Power:
+	case address == link.BrightnessStatus.Address && d.Power != nil && !*d.Power:
 		return "0", "0 %"
-	case address == link.BrightnessStatus && d.Dimmer != nil:
+	case address == link.BrightnessStatus.Address && d.Dimmer != nil:
 		percent := tasmota.DimmerPercent(*d.Dimmer)
 		return strconv.Itoa(percent), fmt.Sprintf("%d %%", percent)
 	}
