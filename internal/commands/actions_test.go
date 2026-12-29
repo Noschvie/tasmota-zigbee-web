@@ -97,6 +97,41 @@ func TestRefreshDevice(t *testing.T) {
 	}
 }
 
+// Values that the bridge does not know are read from the device at the start.
+func TestMissingValuesAreRead(t *testing.T) {
+	on, level, ct := 1, 30, 300
+	const id, sensor = "0x0000000000000003", "0x0000000000000004"
+	f := startWith(t, nil, func(b *simbridge.Bridge, _ *Timeouts) {
+		b.Join(simbridge.Device{Short: "0x0003", IEEE: id, Power: &on, Dimmer: &level, CT: &ct, Forgotten: true, Config: []string{"O01", "L01.2"}})
+		b.Join(simbridge.Device{Short: "0x0004", IEEE: sensor})
+	})
+	f.eventually(t, "values", func() bool { d := f.device(id); return d.Power != nil && d.Dimmer != nil && d.CT != nil })
+	if d := f.device(id); !*d.Power || *d.Dimmer != 30 || *d.CT != 300 || d.Command.Kind != "" {
+		t.Errorf("device = %+v", d)
+	}
+	// Known values are not read, and neither are devices of unknown type.
+	if n := f.sent("ZbSend"); n != 3 {
+		t.Errorf("%d commands: %v", n, f.bridge.Commands())
+	}
+}
+
+func TestRefreshReadsTheDevice(t *testing.T) {
+	on := 1
+	const id, silent = "0x0000000000000003", "0x0000000000000004"
+	f := startWith(t, nil, func(b *simbridge.Bridge, _ *Timeouts) {
+		b.Join(simbridge.Device{Short: "0x0003", IEEE: id, Power: &on, Config: []string{"L01.1"}}) // never reports a brightness
+		b.Join(simbridge.Device{Short: "0x0004", IEEE: silent, Silent: true, Config: []string{"L01.1"}})
+	})
+	f.eventually(t, "details", func() bool { return f.device(id).Light != nil && f.device(silent).Light != nil })
+	before := f.sent(`ZbSend {"Device":"0x0003","Read":{"Power":true}}`)
+	if got := f.run(t, id, f.RefreshDevice(id)); got.Phase != state.Idle || f.sent(`ZbSend {"Device":"0x0003","Read":{"Power":true}}`) != before+1 {
+		t.Errorf("refresh: %+v, %v", got, f.bridge.Commands())
+	}
+	if got := f.run(t, silent, f.RefreshDevice(silent)); got.Error != "No answer from the device." {
+		t.Errorf("silent device: %+v", got)
+	}
+}
+
 func TestProbe(t *testing.T) {
 	f := start(t)
 	if e := f.device(lamp).Endpoints; len(e) != 2 || e[0].Clusters != nil {

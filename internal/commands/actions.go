@@ -4,6 +4,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -120,11 +121,12 @@ func (s *Service) Rename(id, name string) error {
 	}, bridgeSilent)
 }
 
-// RefreshDevice reads what the bridge knows about a device.
+// RefreshDevice reads what the bridge knows about a device, then the current
+// values from the device itself.
 func (s *Service) RefreshDevice(id string) error {
-	return s.action(id, state.Refresh, s.timeouts.Query, func(short string) request {
+	return s.actionThen(id, state.Refresh, s.timeouts.Query, func(short string) request {
 		return request{command: tasmota.DeviceInfo(short), match: matchInfo(short)}
-	}, bridgeSilent)
+	}, bridgeSilent, func() error { return s.readValues(context.Background(), id, false) })
 }
 
 // Probe asks a device for its endpoints and clusters. It succeeds when every
@@ -167,6 +169,11 @@ func bridgeSilent() string { return "No answer from the bridge." }
 // action queues a command for a device. onTimeout explains a missing answer;
 // "" means that the device did not answer at all.
 func (s *Service) action(id string, kind state.CommandKind, timeout time.Duration, build func(short string) request, onTimeout func() string) error {
+	return s.actionThen(id, kind, timeout, build, onTimeout, func() error { return nil })
+}
+
+// actionThen is an action with more work after the command has succeeded.
+func (s *Service) actionThen(id string, kind state.CommandKind, timeout time.Duration, build func(short string) request, onTimeout func() string, then func() error) error {
 	device, bridge, ok := s.store.Device(id)
 	switch {
 	case !ok:
@@ -197,6 +204,9 @@ func (s *Service) action(id string, kind state.CommandKind, timeout time.Duratio
 			if text := onTimeout(); text != "" {
 				problem = text
 			}
+		}
+		if err == nil {
+			problem = deviceProblem(then())
 		}
 		s.store.EndCommand(id, problem)
 	}()

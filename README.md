@@ -60,6 +60,13 @@ unknown, the light type stored in the bridge (`Config` in the answer to `ZbInfo`
 can be dimmed. If a lamp is not recognized, a probe or `ZbLight <device>,1` in the Tasmota console helps. A probe never
 runs by itself: with `SetOption110 0`, the default, it also sets up bindings and reporting.
 
+After a start, values that the bridge does not know are read from lamps and switches. "Refresh" on the page of a device
+always asks the device itself.
+
+Some devices report more than the connected lamp can do, e.g. a DALI converter with a lamp without color temperature.
+The light type in the bridge hides such controls: enter `ZbLight <device>,1` (dimmable only) in the Tasmota console, then
+press "Refresh" on the page of the device.
+
 ## Development
 
 ```sh

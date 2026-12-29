@@ -344,6 +344,7 @@ func (s *Service) readDevices(ctx context.Context) error {
 		// Not fatal: the device stays in the list without details.
 		_ = s.do(ctx, tasmota.DeviceInfo(short), matchInfo(short))
 	}
+	s.readMissing(ctx, wanted)
 	return nil
 }
 

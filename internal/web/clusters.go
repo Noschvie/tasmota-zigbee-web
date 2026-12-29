@@ -4,17 +4,15 @@
 package web
 
 import (
-	"slices"
-
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
 	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
 )
 
 // Clusters that decide which controls a device gets.
 const (
-	clusterOnOff = "0x0006"
-	clusterLevel = "0x0008"
-	clusterColor = "0x0300"
+	clusterOnOff = state.ClusterOnOff
+	clusterLevel = state.ClusterLevel
+	clusterColor = state.ClusterColor
 )
 
 // clusterNames are names from the Zigbee Cluster Library.
@@ -70,10 +68,8 @@ const (
 
 // clusterSupport says whether a device can be controlled with a cluster.
 func clusterSupport(d state.Device, cluster string) support {
-	for _, endpoint := range d.Endpoints {
-		if endpoint.Clusters != nil && slices.Contains(endpoint.Clusters.Input, cluster) {
-			return supported
-		}
+	if d.HasInput(cluster) {
+		return supported
 	}
 	if clustersKnown(d) {
 		return unsupported
@@ -81,27 +77,18 @@ func clusterSupport(d state.Device, cluster string) support {
 	return supportUnknown
 }
 
-// Light types of Tasmota (ZbLight).
-const (
-	lightDimmable = 1
-	lightCT       = 2
-	lightRGBCW    = 5
-)
-
-// dimmableModels are lamps that are recognized by their model ID, for bridges
-// that have not stored a light type for them.
-var dimmableModels = []string{
-	"Zigbee 3.0 DALI CONV LI", // Osram Sylvania
-}
-
-// lightSupport says which controls a device gets because of its type. It only
-// counts as long as the clusters are unknown.
+// lightSupport says which controls a device gets because of its type while its
+// clusters are unknown.
 func lightSupport(d state.Device) (level, colorTemp bool) {
-	if d.Light != nil {
-		return *d.Light >= lightDimmable, *d.Light == lightCT || *d.Light == lightRGBCW
-	}
-	return slices.Contains(dimmableModels, d.Model), false
+	light := d.LightType()
+	return light >= state.LightDimmable, light == state.LightCT || light == state.LightRGBCW
 }
+
+// excluded reports whether the light type stored in the bridge rules out a
+// control, also against clusters and reported values: a DALI converter offers
+// color temperature even if the connected lamp has none. The model alone never
+// rules anything out.
+func excluded(d state.Device, byType bool) bool { return d.Light != nil && !byType }
 
 // controllable combines what the clusters and the type of a device say.
 func controllable(d state.Device, cluster string, byType bool) bool {

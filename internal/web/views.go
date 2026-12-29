@@ -239,13 +239,13 @@ const minUsualCT, maxUsualCT = 153, 500
 
 func sliders(d state.Device) (brightness, colorTemp *SliderView) {
 	level, ct := lightSupport(d)
-	if d.Dimmer != nil || controllable(d, clusterLevel, level) {
+	if !excluded(d, level) && (d.Dimmer != nil || controllable(d, clusterLevel, level)) {
 		brightness = &SliderView{Kind: state.Dimmer, Label: "Brightness", Max: 100, Low: "0 %", High: "100 %"}
 		if d.Dimmer != nil {
 			brightness.Known, brightness.Value = true, tasmota.DimmerPercent(*d.Dimmer)
 		}
 	}
-	if d.CT != nil || controllable(d, clusterColor, ct) {
+	if !excluded(d, ct) && (d.CT != nil || controllable(d, clusterColor, ct)) {
 		colorTemp = &SliderView{Kind: state.CT, Label: "Color temperature", Min: minUsualCT, Max: maxUsualCT, Value: 250, Low: "Cool", High: "Warm"}
 		if d.CT != nil {
 			colorTemp.Known, colorTemp.Value = true, *d.CT
