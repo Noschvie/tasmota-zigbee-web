@@ -93,10 +93,16 @@ templ deviceRow(device DeviceView) {
 
 // powerSwitch is Off | On with the last reported value pressed.
 templ powerSwitch(device DeviceView, target string) {
-	<form hx-post={ string(appURL(ctx, device.Path("power"))) } hx-target={ target } hx-swap="outerHTML" hx-disabled-elt="find button">
-		<span class="segmented" role="group" aria-label={ "Power of " + device.Label }>
-			<button class="segment" type="submit" id={ "off-" + device.ID } name="power" value="off" aria-pressed={ device.Pressed(false) } disabled?={ device.Locked }>Off</button>
-			<button class="segment" type="submit" id={ "on-" + device.ID } name="power" value="on" aria-pressed={ device.Pressed(true) } disabled?={ device.Locked }>On</button>
+	@powerButtons(device.ID, device.Label, device.Path("power"), target, device.Power, device.Locked)
+}
+
+// powerButtons are the switch of a device or a group. Neither is pressed while
+// the state is unknown or not the same everywhere.
+templ powerButtons(id, label, path, target string, on *bool, locked bool) {
+	<form hx-post={ string(appURL(ctx, path)) } hx-target={ target } hx-swap="outerHTML" hx-disabled-elt="find button">
+		<span class="segmented" role="group" aria-label={ "Power of " + label }>
+			<button class="segment" type="submit" id={ "off-" + id } name="power" value="off" aria-pressed={ pressed(on, false) } disabled?={ locked }>Off</button>
+			<button class="segment" type="submit" id={ "on-" + id } name="power" value="on" aria-pressed={ pressed(on, true) } disabled?={ locked }>On</button>
 		</span>
 	</form>
 }

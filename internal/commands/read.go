@@ -71,7 +71,7 @@ func (s *Service) readValues(ctx context.Context, id string, background bool) er
 				return request{}, ErrUnknownDevice
 			}
 			short := d.ShortAddress
-			return request{command: tasmota.Read(short, v.attribute), match: func(m tasmota.Message) (bool, error) {
+			return request{command: tasmota.ToDevice(short, 0).Read(v.attribute), match: func(m tasmota.Message) (bool, error) {
 				for _, report := range m.Received {
 					if report.ShortAddress == short && v.reported(report) {
 						return true, nil

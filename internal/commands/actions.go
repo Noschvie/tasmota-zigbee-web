@@ -31,10 +31,20 @@ const (
 	clusterColor = 0x0300
 )
 
-// Power switches a device.
-func (s *Service) Power(id string, power tasmota.Power) error {
-	return s.setValue(id, state.Power, "Power", clusterOnOff,
-		func(short string) tasmota.Command { return tasmota.SendPower(short, power) },
+// change is a new value for a device or a group.
+type change struct {
+	kind      state.CommandKind
+	attribute string // as Tasmota names it
+	cluster   int
+	command   func(tasmota.Receiver) tasmota.Command
+	// check says whether a report has the value, whether it is the requested
+	// one, and what to tell if it stays different.
+	check func(tasmota.DeviceReport) (reported, ok bool, problem string)
+}
+
+func powerChange(power tasmota.Power) change {
+	return change{state.Power, "Power", clusterOnOff,
+		func(r tasmota.Receiver) tasmota.Command { return r.Power(power) },
 		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
 			if report.Power == nil {
 				return false, false, ""
@@ -43,72 +53,96 @@ func (s *Service) Power(id string, power tasmota.Power) error {
 			on := *report.Power
 			return true, power == tasmota.PowerToggle || on == (power == tasmota.PowerOn),
 				map[bool]string{true: "The device reports that it is still on.", false: "The device reports that it is still off."}[on]
-		})
+		}}
 }
 
-// Dimmer sets the brightness in percent.
-func (s *Service) Dimmer(id string, percent int) error {
+func dimmerChange(percent int) (change, error) {
 	if percent < 0 || percent > 100 {
-		return fmt.Errorf("%w: the brightness must be between 0 and 100 percent", ErrInvalid)
+		return change{}, fmt.Errorf("%w: the brightness must be between 0 and 100 percent", ErrInvalid)
 	}
-	return s.setValue(id, state.Dimmer, "Dimmer", clusterLevel,
-		func(short string) tasmota.Command { return tasmota.SendDimmer(short, percent) },
+	return change{state.Dimmer, "Dimmer", clusterLevel,
+		func(r tasmota.Receiver) tasmota.Command { return r.Dimmer(percent) },
 		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
 			if report.Dimmer == nil {
 				return false, false, ""
 			}
 			return true, near(*report.Dimmer, tasmota.DimmerRaw(percent), dimmerTolerance),
 				fmt.Sprintf("The device reports %d %% instead of %d %%.", tasmota.DimmerPercent(*report.Dimmer), percent)
-		})
+		}}, nil
 }
 
-// ColorTemperature sets the color temperature in mired.
-func (s *Service) ColorTemperature(id string, mired int) error {
+func ctChange(mired int) (change, error) {
 	if mired < tasmota.MinCT || mired > tasmota.MaxCT {
-		return fmt.Errorf("%w: the color temperature must be between %d and %d mired", ErrInvalid, tasmota.MinCT, tasmota.MaxCT)
+		return change{}, fmt.Errorf("%w: the color temperature must be between %d and %d mired", ErrInvalid, tasmota.MinCT, tasmota.MaxCT)
 	}
-	return s.setValue(id, state.CT, "CT", clusterColor,
-		func(short string) tasmota.Command { return tasmota.SendCT(short, mired) },
+	return change{state.CT, "CT", clusterColor,
+		func(r tasmota.Receiver) tasmota.Command { return r.CT(mired) },
 		func(report tasmota.DeviceReport) (reported, ok bool, problem string) {
 			if report.CT == nil {
 				return false, false, ""
 			}
 			return true, near(*report.CT, mired, ctTolerance),
 				fmt.Sprintf("The device reports %d mired instead of %d.", *report.CT, mired)
-		})
+		}}, nil
 }
 
 func near(a, b, tolerance int) bool { return max(a-b, b-a) <= tolerance }
 
+// Power switches a device.
+func (s *Service) Power(id string, power tasmota.Power) error {
+	return s.setValue(id, powerChange(power))
+}
+
+// Dimmer sets the brightness in percent.
+func (s *Service) Dimmer(id string, percent int) error {
+	c, err := dimmerChange(percent)
+	if err != nil {
+		return err
+	}
+	return s.setValue(id, c)
+}
+
+// ColorTemperature sets the color temperature in mired.
+func (s *Service) ColorTemperature(id string, mired int) error {
+	c, err := ctChange(mired)
+	if err != nil {
+		return err
+	}
+	return s.setValue(id, c)
+}
+
 // setValue changes a value of a device. "Done" only means that the bridge has
-// accepted the command; the value reported by the device decides. check says
-// whether a report has the value, whether it is the requested one, and what
-// to tell if it stays different.
-func (s *Service) setValue(id string, kind state.CommandKind, attribute string, cluster int, command func(short string) tasmota.Command,
-	check func(tasmota.DeviceReport) (reported, ok bool, problem string)) error {
+// accepted the command; the value reported by the device decides.
+func (s *Service) setValue(id string, c change) error {
 	different := "" // written by match, read after the job has ended
-	return s.action(id, kind, s.timeouts.Send, func(short string) request {
-		r := request{command: command(short), match: func(m tasmota.Message) (bool, error) {
+	return s.action(id, c.kind, s.timeouts.Send, func(short string) request {
+		to := tasmota.ToDevice(short, 0)
+		return request{command: c.command(to), readback: s.readback(to, c.attribute), match: func(m tasmota.Message) (bool, error) {
 			for _, report := range m.Received {
 				if report.ShortAddress != short {
 					continue
 				}
-				if reported, ok, problem := check(report); ok {
+				if reported, ok, problem := c.check(report); ok {
 					return true, nil
 				} else if reported {
 					different = problem
 				}
 			}
-			return false, cmp.Or(rejected(m, "ZbSend"), refused(m, short, cluster))
+			return false, cmp.Or(rejected(m, "ZbSend"), refused(m, short, c.cluster))
 		}}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.noReadback {
-			read := tasmota.Read(short, attribute)
-			r.readback = &read
-		}
-		return r
 	}, func() string { return different })
+}
+
+// readback is the command that reads a new value, if the bridge does not do
+// that by itself.
+func (s *Service) readback(to tasmota.Receiver, attribute string) *tasmota.Command {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.noReadback {
+		return nil
+	}
+	read := to.Read(attribute)
+	return &read
 }
 
 // ReadAttribute asks a device for the value of an attribute.
@@ -222,7 +256,8 @@ func (s *Service) Remove(id string) error {
 			return
 		}
 		s.store.Remove(id)
-		signal(s.unsaved)
+		signal(s.unsavedClusters)
+		signal(s.unsavedGroups)
 	}()
 	return nil
 }

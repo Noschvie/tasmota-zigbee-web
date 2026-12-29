@@ -137,7 +137,7 @@ func TestNetworkKeyIsDropped(t *testing.T) {
 }
 
 func TestSendPower(t *testing.T) {
-	c := SendPower("0xE1A7", PowerOn)
+	c := ToDevice("0xE1A7", 0).Power(PowerOn)
 	if c.Name != "ZbSend" || c.Payload != `{"Device":"0xE1A7","Send":{"Power":"on"}}` {
 		t.Errorf("command = %+v", c)
 	}
@@ -209,9 +209,9 @@ func TestCheckName(t *testing.T) {
 
 func TestCommands(t *testing.T) {
 	for want, c := range map[string]Command{
-		`ZbSend {"Device":"0xE1A7","Send":{"Dimmer":254}}`: SendDimmer("0xE1A7", 100),
-		`ZbSend {"Device":"0xE1A7","Send":{"CT":300}}`:     SendCT("0xE1A7", 300),
-		`ZbSend {"Device":"0xE1A7","Read":{"CT":true}}`:    Read("0xE1A7", "CT"),
+		`ZbSend {"Device":"0xE1A7","Send":{"Dimmer":254}}`: ToDevice("0xE1A7", 0).Dimmer(100),
+		`ZbSend {"Device":"0xE1A7","Send":{"CT":300}}`:     ToDevice("0xE1A7", 0).CT(300),
+		`ZbSend {"Device":"0xE1A7","Read":{"CT":true}}`:    ToDevice("0xE1A7", 0).Read("CT"),
 		`ZbName 0xE1A7,Desk`:                               SetName("0xE1A7", "Desk"),
 		`ZbProbe 0xE1A7`:                                   Probe("0xE1A7"),
 		`ZbPermitJoin 1`:                                   PermitJoin(true),

@@ -22,6 +22,7 @@ func main() {
 		address = os.Args[1]
 	}
 	off, level, ct := 0, 120, 250
+	on, bright := 1, 203
 	lamp := []simbridge.Endpoint{
 		{ID: 15, Input: []string{"0x0000", "0x0003", "0x0004", "0x0005", "0x0006", "0x0008", "0x0300"}, Output: []string{"0x0019"}},
 		{ID: 242}}
@@ -32,6 +33,9 @@ func main() {
 				"0000/4000": {Name: "SWBuildID", Value: "1.0.2", ReadOnly: true},
 				"0006/4003": {Name: "StartUpOnOff", Value: 255.0},
 				"0008/0011": {Name: "OnLevel", Value: 254.0}}},
+		simbridge.Device{Short: "0x5A10", IEEE: "0x000D6F00AABBCC07", Name: "Shelf lamp", Model: "Dimmable bulb", Manufacturer: "Example",
+			Power: &on, Dimmer: &bright, LinkQuality: 97, Config: []string{"L01.1"}, Groups: map[int]map[int]simbridge.Scene{7: {}},
+			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0004", "0x0005", "0x0006", "0x0008"}, Output: []string{}}}},
 		simbridge.Device{Short: "0x2916", IEEE: "0x000D6F00AABBCC05", Name: "Living room climate", Model: "TH01", Manufacturer: "Example",
 			LinkQuality: 116, Values: map[string]any{"Temperature": 21.72, "Humidity": 47.73, "BatteryPercentage": 87},
 			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001", "0x0402", "0x0405"}, Output: []string{}}}},
@@ -39,7 +43,7 @@ func main() {
 			LinkQuality: 64, Values: map[string]any{"Occupancy": 1, "Illuminance": 120, "BatteryPercentage": 55},
 			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001", "0x0400", "0x0406"}, Output: []string{}}}},
 		simbridge.Device{Short: "0x4C21", IEEE: "0x000D6F00AABBCC02", Model: "Plug", Manufacturer: "Example", LinkQuality: 41},
-		simbridge.Device{Short: "0x90B3", IEEE: "0x000D6F00AABBCC03", Name: "Unplugged lamp", Model: "Bulb",
+		simbridge.Device{Short: "0x90B3", IEEE: "0x000D6F00AABBCC03", Name: "Unplugged lamp", Model: "Bulb", Power: &off,
 			Manufacturer: "Example", LinkQuality: 12, Silent: true})
 	if err != nil {
 		log.Fatal(err)

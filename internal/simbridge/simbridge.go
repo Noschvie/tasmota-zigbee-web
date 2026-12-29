@@ -40,7 +40,14 @@ type Device struct {
 	Values map[string]any
 	// Attributes can be read and written, by cluster and number ("0008/0011").
 	Attributes map[string]Attribute
+	// Groups are the groups the device belongs to, with its scenes by number.
+	Groups map[int]map[int]Scene
+	// MaxGroups limits the groups; 0 is no limit.
+	MaxGroups int
 }
+
+// Scene is what a device remembers.
+type Scene struct{ Power, Dimmer, CT *int }
 
 // Attribute is an attribute that is only reported when it is read.
 type Attribute struct {
@@ -373,32 +380,52 @@ func (b *Bridge) command(name, payload string) {
 }
 
 func (b *Bridge) send(payload string) {
-	var request struct {
-		Device string
-		Send   map[string]any
-		Read   any
-		Write  map[string]any
-
-		Endpoint, Cluster int
-	}
+	var request sendRequest
 	if json.Unmarshal([]byte(payload), &request) != nil {
 		b.result(map[string]string{"ZbSend": "Invalid JSON"})
 		return
 	}
+	var targets []*Device
 	b.mu.Lock()
-	device := b.find(request.Device)
+	if request.Device != "" {
+		if device := b.find(request.Device); device != nil {
+			targets = append(targets, device)
+		}
+	} else {
+		for _, device := range b.devices {
+			if _, member := device.Groups[request.Group]; member {
+				targets = append(targets, device)
+			}
+		}
+	}
 	// With SetOption116 1 the new value is only sent when it is read.
 	quiet := b.options["SetOption116"] == "ON" && request.Read == nil
 	b.mu.Unlock()
-	if device == nil {
+	if len(targets) == 0 && request.Device != "" {
 		b.result(map[string]string{"ZbSend": "Unknown device"})
 		return
 	}
 	b.result(map[string]string{"ZbSend": "Done"})
-	if device.Silent {
-		return
-	}
 	time.Sleep(b.Delay)
+	for _, device := range targets {
+		if !device.Silent {
+			b.deliver(device, request, quiet)
+		}
+	}
+}
+
+type sendRequest struct {
+	Device string
+	Group  int
+	Send   any
+	Read   any
+	Write  map[string]any
+
+	Endpoint, Cluster int
+}
+
+// deliver is what a device does with a message.
+func (b *Bridge) deliver(device *Device, request sendRequest, quiet bool) {
 	if number, ok := request.Read.(float64); ok {
 		b.read(device, fmt.Sprintf("%04X/%04X", request.Cluster, int(number)))
 		return
@@ -407,23 +434,27 @@ func (b *Bridge) send(payload string) {
 		b.write(device, key, value)
 		return
 	}
+	if b.groupCommand(device, request) {
+		return
+	}
 	b.mu.Lock()
-	for name, value := range request.Send {
+	send, _ := request.Send.(map[string]any)
+	for name, value := range send {
 		number, isNumber := value.(float64)
 		level := int(number)
 		switch {
-		case name == "Dimmer" && isNumber:
+		case name == "Dimmer" && isNumber && device.Dimmer != nil:
 			device.Dimmer = &level
-		case name == "CT" && isNumber:
+		case name == "CT" && isNumber && device.CT != nil:
 			level = min(level, MaxCT)
 			device.CT = &level
-		case name == "Power":
+		case name == "Power" && device.Power != nil:
 			power := 0
 			switch strings.ToLower(fmt.Sprint(value)) {
 			case "1", "true", "on":
 				power = 1
 			case "2", "toggle":
-				if device.Power == nil || *device.Power == 0 {
+				if *device.Power == 0 {
 					power = 1
 				}
 			}

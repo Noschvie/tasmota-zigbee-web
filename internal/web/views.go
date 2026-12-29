@@ -127,18 +127,10 @@ type DeviceView struct {
 	// battery devices as long as their clusters are unknown.
 	Switchable bool
 	// Readings are the most important values of sensors in one line.
-	Readings        string
-	Locked, Running bool
-	Kind            state.CommandKind // of the last command
-	Error           string
-	Revision        string
-	SortKey         string
-}
-
-// hasBattery reports whether a device has reported the state of its battery.
-// Such devices are sensors and remote controls, hardly ever switches.
-func hasBattery(d state.Device) bool {
-	return slices.ContainsFunc(d.Values, func(v state.Value) bool { return strings.HasPrefix(v.Name, "Battery") })
+	Readings string
+	CommandView
+	Revision string
+	SortKey  string
 }
 
 func (h *handler) deviceView(d state.Device, b state.Bridge) DeviceView {
@@ -151,15 +143,12 @@ func (h *handler) deviceView(d state.Device, b state.Bridge) DeviceView {
 		StatusIndicator: "muted", StatusLabel: "Unknown",
 		Signal:     "–",
 		Power:      d.Power,
-		Switchable: d.Power != nil || controllable(d, clusterOnOff, !hasBattery(d)),
-		Running:    d.Command.Phase == state.Running,
-		Kind:       d.Command.Kind,
-		Error:      d.Command.Error,
+		Switchable: d.Switchable(),
 		Revision:   strconv.FormatUint(d.Revision, 10),
 	}
 	_, view.Readings = h.readingViews(d)
 	view.SortKey = strings.ToLower(view.Label) + " " + d.ID
-	view.Locked = view.Running || !b.Controllable()
+	view.CommandView = commandView(d.Command, b)
 	if d.Reachable != nil {
 		view.StatusIndicator, view.StatusLabel = "", "Reachable"
 		if !*d.Reachable {
@@ -172,11 +161,24 @@ func (h *handler) deviceView(d state.Device, b state.Bridge) DeviceView {
 	return view
 }
 
+// CommandView is the last command for a device or a group.
+type CommandView struct {
+	// Locked is true while nothing can be sent.
+	Locked, Running bool
+	Kind            state.CommandKind
+	Error           string
+}
+
+func commandView(c state.CommandStatus, b state.Bridge) CommandView {
+	running := c.Phase == state.Running
+	return CommandView{Locked: running || !b.Controllable(), Running: running, Kind: c.Kind, Error: c.Error}
+}
+
 // setProblem shows why a command was not accepted. A running command stays
 // visible: it is the reason.
-func (d *DeviceView) setProblem(kind state.CommandKind, problem string) {
-	if problem != "" && !d.Running {
-		d.Kind, d.Error = kind, problem
+func (c *CommandView) setProblem(kind state.CommandKind, problem string) {
+	if problem != "" && !c.Running {
+		c.Kind, c.Error = kind, problem
 	}
 }
 
@@ -190,9 +192,9 @@ func (d DeviceView) Path(action ...string) string {
 	return "/devices/" + strings.Join(append([]string{d.ID}, action...), "/")
 }
 
-// Pressed is the aria-pressed value of the Off or On button.
-func (d DeviceView) Pressed(on bool) string {
-	return strconv.FormatBool(d.Power != nil && *d.Power == on)
+// pressed is the aria-pressed value of the Off or On button.
+func pressed(power *bool, on bool) string {
+	return strconv.FormatBool(power != nil && *power == on)
 }
 
 // PowerProblem is the error in the list, which only has the power switch.
@@ -216,6 +218,8 @@ type DetailView struct {
 	ClustersKnown bool
 	Readings      []ReadingView
 	Values        []ValueView
+	// Groups are the groups the device belongs to.
+	Groups []GroupLink
 }
 
 // Title is the name of the device.
@@ -228,6 +232,8 @@ type SliderView struct {
 	Min, Max, Value int
 	Known           bool // false: not reported yet
 	Low, High       string
+	// Mixed describes the values of a group that are not the same.
+	Mixed string
 }
 
 // Text is the value in words; app.js uses the same words while the slider
@@ -236,6 +242,8 @@ func (s SliderView) Text() string {
 	switch {
 	case !s.Known:
 		return "Not reported yet"
+	case s.Mixed != "":
+		return s.Mixed
 	case s.Kind == state.CT:
 		return fmt.Sprintf("%d K (%d mired)", kelvin(s.Value), s.Value)
 	}
@@ -250,14 +258,13 @@ func kelvin(mired int) int { return int(math.Round(1e5/float64(max(mired, 1)))) 
 const minUsualCT, maxUsualCT = 153, 500
 
 func sliders(d state.Device) (brightness, colorTemp *SliderView) {
-	level, ct := lightSupport(d)
-	if !excluded(d, level) && (d.Dimmer != nil || controllable(d, clusterLevel, level)) {
+	if d.Dimmable() {
 		brightness = &SliderView{Kind: state.Dimmer, Label: "Brightness", Max: 100, Low: "0 %", High: "100 %"}
 		if d.Dimmer != nil {
 			brightness.Known, brightness.Value = true, tasmota.DimmerPercent(*d.Dimmer)
 		}
 	}
-	if !excluded(d, ct) && (d.CT != nil || controllable(d, clusterColor, ct)) {
+	if d.HasColorTemperature() {
 		colorTemp = &SliderView{Kind: state.CT, Label: "Color temperature", Min: minUsualCT, Max: maxUsualCT, Value: 250, Low: "Cool", High: "Warm"}
 		if d.CT != nil {
 			colorTemp.Known, colorTemp.Value = true, *d.CT
@@ -289,9 +296,14 @@ func (h *handler) detailView(id string) DetailView {
 	d := snapshot.Devices[i]
 	view.Known, view.Device = true, h.deviceView(d, snapshot.Bridge)
 	view.Brightness, view.ColorTemp = sliders(d)
-	view.ClustersKnown = clustersKnown(d)
+	view.ClustersKnown = d.ClustersKnown()
 	view.Readings, _ = h.readingViews(d)
 	view.Values = h.valueViews(d)
+	for _, group := range snapshot.Groups {
+		if group.Has(id) {
+			view.Groups = append(view.Groups, groupLink(group))
+		}
+	}
 	for _, endpoint := range d.Endpoints {
 		e := EndpointView{Number: strconv.Itoa(endpoint.ID), Hex: fmt.Sprintf("0x%02X", endpoint.ID)}
 		if endpoint.ID == tasmota.EndpointGreenPower {

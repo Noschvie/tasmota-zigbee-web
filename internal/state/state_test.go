@@ -17,7 +17,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestIncompleteDeviceBecomesComplete(t *testing.T) {
 	var changes []string
-	s := New("bridge", nil, func(c Change) { changes = append(changes, c.Devices...) })
+	s := New("bridge", nil, nil, func(c Change) { changes = append(changes, c.Devices...) })
 	s.SetDeviceList([]tasmota.DeviceRef{{ShortAddress: "0xE1A7", Name: "Desk"}})
 	if d := s.Snapshot().Devices; len(d) != 1 || d[0].Complete() || d[0].ID != "0xE1A7" {
 		t.Fatalf("devices = %+v", d)
@@ -37,7 +37,7 @@ func TestIncompleteDeviceBecomesComplete(t *testing.T) {
 // A partial report keeps the other values, and an equal one is no change.
 func TestReportMerges(t *testing.T) {
 	changes := 0
-	s := New("bridge", nil, func(Change) { changes++ })
+	s := New("bridge", nil, nil, func(Change) { changes++ })
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee, Model: "DALI", Power: ptr(false), LinkQuality: ptr(80)})
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Power: ptr(true)})
 	first, _, _ := s.Device(ieee)
@@ -53,7 +53,7 @@ func TestReportMerges(t *testing.T) {
 
 func TestShortAddressChanges(t *testing.T) {
 	const other = "0x000D6F0000000001"
-	s := New("bridge", nil, nil)
+	s := New("bridge", nil, nil, nil)
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee, Name: "Desk"})
 	s.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: ieee})
 	if d := s.Snapshot().Devices; len(d) != 1 || d[0].ShortAddress != "0x0002" || d[0].Name != "Desk" {
@@ -67,7 +67,7 @@ func TestShortAddressChanges(t *testing.T) {
 }
 
 func TestListRemovesDevices(t *testing.T) {
-	s := New("bridge", nil, nil)
+	s := New("bridge", nil, nil, nil)
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee})
 	s.SetDeviceList([]tasmota.DeviceRef{})
 	if d := s.Snapshot().Devices; len(d) != 0 {
@@ -76,7 +76,7 @@ func TestListRemovesDevices(t *testing.T) {
 }
 
 func TestCommandStatus(t *testing.T) {
-	s := New("bridge", nil, nil)
+	s := New("bridge", nil, nil, nil)
 	s.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: ieee})
 	if !s.BeginCommand(ieee, Power) || s.BeginCommand(ieee, Power) {
 		t.Error("a busy device accepts a second command")
@@ -96,7 +96,7 @@ func TestCommandStatus(t *testing.T) {
 // Clusters belong to the IEEE address, so they survive a new short address
 // and the removal of the device.
 func TestClustersFollowTheIEEEAddress(t *testing.T) {
-	s := New("bridge", nil, nil)
+	s := New("bridge", nil, nil, nil)
 	report := tasmota.ClusterReport{ShortAddress: "0xE1A7", Endpoint: 15, Input: []string{"0x0006"}}
 	if s.SetClusters(report) {
 		t.Error("clusters of an unknown device stored")
@@ -124,7 +124,7 @@ func TestClustersFollowTheIEEEAddress(t *testing.T) {
 // Every change grows the revision, so that a browser can tell which of two
 // answers is newer, also after a restart.
 func TestRevision(t *testing.T) {
-	s := New("bridge", nil, nil)
+	s := New("bridge", nil, nil, nil)
 	last := s.Snapshot().Revision
 	if last < 1e12 {
 		t.Errorf("revision starts at %d", last)
@@ -147,7 +147,7 @@ func TestRevision(t *testing.T) {
 }
 
 func TestValuesAreMerged(t *testing.T) {
-	s := New("bridge", nil, nil)
+	s := New("bridge", nil, nil, nil)
 	const id = "0x0000000000000001"
 	report := func(live bool, values ...tasmota.Value) {
 		s.Report(tasmota.DeviceReport{ShortAddress: "0x0001", IEEEAddress: id, Live: live, Values: values})
@@ -169,7 +169,7 @@ func TestValuesAreMerged(t *testing.T) {
 
 func TestRemove(t *testing.T) {
 	const id = "0x0000000000000001"
-	s := New("bridge", ClusterTable{id: {1: {Input: []string{"0x0006"}}}}, nil)
+	s := New("bridge", ClusterTable{id: {1: {Input: []string{"0x0006"}}}}, nil, nil)
 	s.Report(tasmota.DeviceReport{ShortAddress: "0x0001", IEEEAddress: id, Endpoints: []int{1}})
 	s.Remove(id)
 	s.Remove(id) // no longer there

@@ -3,14 +3,16 @@
 Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee Bridge Pro. It needs neither
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
-**Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes
-and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
+**Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes,
+groups with scenes and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
 can also remove devices.
 
 | Page | Content |
 |---|---|
 | Devices | Name of the bridge (its `DeviceName`, otherwise the topic), all devices with their state, power switch or readings |
 | Device | Readings, power, brightness, color temperature, name, addresses, attributes, endpoints and clusters, probe, removal |
+| Groups | All groups with their devices, scenes and a power switch; new groups |
+| Group | Power, brightness and color temperature of all its devices, adding and removing devices, scenes |
 | Pairing | Opens the network for 60 seconds and lists the devices that join |
 | Service | Device name and topic of the bridge, state of broker and bridge, running and failed commands |
 
@@ -37,7 +39,7 @@ If Mosquitto runs in a container, both need a common Docker network (see the end
 | `TASMOTA_TOPIC` | – | Required. Topic of the bridge |
 | `TASMOTA_FULL_TOPIC` | `%prefix%/%topic%/` | `FullTopic` of the bridge |
 | `TASMOTA_PREFIXES` | `cmnd,stat,tele` | `Prefix1` to `Prefix3` of the bridge |
-| `DATA_DIR` | `/data` | Directory for `clusters.json`; must be writable |
+| `DATA_DIR` | `/data` | Directory for `clusters.json` and `groups.json`; must be writable |
 | `HTTP_ADDR` | `:8090` | Listen address |
 | `BASE_PATH` | – | Path prefix behind a reverse proxy, e.g. `/zigbee` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -76,6 +78,23 @@ sends the value, then reads the attribute again: only the reported value counts.
 which they are reported, those of attributes without a name as raw values. The cluster Green Power (`0x0021`) is not
 available, because it contains security keys.
 
+### Groups and scenes
+
+A group is a number that its devices remember. The bridge does not know it. Power, brightness and color temperature are
+sent to a group in one Zigbee message, so its devices react at the same time. The command succeeds when all of them have
+reported the new value; otherwise the page names those that did not. Devices that the bridge calls not reachable are not
+waited for.
+
+A scene is the state of the devices at the moment it is stored. Every device keeps its own part, and restores it when the
+scene is recalled. A device that is added later does not have the scene: use "Store again". Devices do not say which scene
+is active, and Zigbee has no confirmation for a recall, so the page shows the values that are read afterwards.
+
+The names of groups and scenes, and what the devices reported about them, are kept in `groups.json` in `DATA_DIR`. "Read
+from devices" on the page of the groups asks all devices again. It also finds groups and scenes that were made with other
+programs; these have no names at first. Devices only answer while they have power, and only lamps, plugs and other devices
+that can be switched or dimmed can be added. Of a device with several outputs, one endpoint is used: the first with the
+cluster Groups (`0x0004`).
+
 ### Removing a device
 
 "Remove device" sends `ZbLeave` and then `ZbForget`. The bridge does not report whether the device has really left. One
@@ -98,7 +117,7 @@ AUTH_DISABLED=true DATA_DIR=/tmp MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim
 | `internal/mqtt` | Connection to the broker |
 | `internal/state` | Last reported state of bridge and devices |
 | `internal/commands` | Queue, answers and timeouts; the only way to send a command |
-| `internal/clusters` | File with the clusters of the devices |
+| `internal/files` | Files with the clusters of the devices and with the groups |
 | `internal/live`, `internal/web` | Event stream, pages and actions |
 | `internal/simbridge` | Simulated bridge for tests |
 

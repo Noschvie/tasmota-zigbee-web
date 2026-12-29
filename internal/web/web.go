@@ -55,6 +55,19 @@ type Commands interface {
 	ReadAttribute(id string, target tasmota.Target) error
 	WriteAttribute(id string, write tasmota.Write) error
 	Remove(id string) error
+	CreateGroup(id int, name string) error
+	RenameGroup(id int, name string) error
+	RemoveGroup(id int) error
+	GroupPower(id int, power tasmota.Power) error
+	GroupDimmer(id, percent int) error
+	GroupColorTemperature(id, mired int) error
+	AddMembers(id int, devices []string) error
+	RemoveMember(id int, device string) error
+	StoreScene(id, scene int, name string) error
+	RenameScene(id, scene int, name string) error
+	RecallScene(id, scene int) error
+	RemoveScene(id, scene int) error
+	ReadGroups() error
 	PermitJoin(open bool) error
 	Refresh() error
 	Stats() commands.Stats
@@ -125,6 +138,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /devices/{device}/remove", h.deviceAction(state.Remove, func(id string, _ url.Values) error {
 		return h.Commands.Remove(id)
 	}))
+	h.groupRoutes(mux)
 	mux.HandleFunc("POST /pairing", h.permitJoin)
 	mux.HandleFunc("POST /refresh", h.refresh)
 	return securityHeaders(withBasePath(h.BasePath, mount(h.BasePath, mux, http.HandlerFunc(h.healthz))))

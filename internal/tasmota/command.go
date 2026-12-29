@@ -35,26 +35,6 @@ func ParsePower(s string) (Power, bool) {
 	return power, slices.Contains([]Power{PowerOn, PowerOff, PowerToggle}, power)
 }
 
-// SendPower switches the device with the given short address.
-func SendPower(short string, power Power) Command {
-	return zbSend(short, "Send", "Power", power)
-}
-
-// SendDimmer sets the brightness in percent.
-func SendDimmer(short string, percent int) Command {
-	return zbSend(short, "Send", "Dimmer", DimmerRaw(percent))
-}
-
-// SendCT sets the color temperature in mired.
-func SendCT(short string, mired int) Command { return zbSend(short, "Send", "CT", mired) }
-
-// Read asks a device for the current value of an attribute, e.g. "Power".
-func Read(short, attribute string) Command { return zbSend(short, "Read", attribute, true) }
-
-func zbSend(short, action, attribute string, value any) Command {
-	return zbSendFields(map[string]any{"Device": short, action: map[string]any{attribute: value}})
-}
-
 func zbSendFields(fields map[string]any) Command {
 	var payload strings.Builder
 	encoder := json.NewEncoder(&payload)

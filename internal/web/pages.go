@@ -23,6 +23,8 @@ import (
 const (
 	pageDevices = "devices"
 	pageDevice  = "device"
+	pageGroups  = "groups"
+	pageGroup   = "group"
 	pagePairing = "pairing"
 	pageService = "service"
 )
@@ -68,6 +70,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	var region func() templ.Component
 	// affected says whether the region depends on these devices.
 	affected := func([]string) bool { return false }
+	groups := false // whether the region depends on the groups
 	page := r.URL.Query().Get("page")
 	switch page {
 	case pageDevices:
@@ -75,6 +78,21 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	case pageDevice:
 		region = func() templ.Component { return deviceLive(h.detailView(id)) }
 		affected = func(ids []string) bool { return slices.Contains(ids, id) }
+		groups = true
+	case pageGroups:
+		region = func() templ.Component { return groupsLive(h.groupsView("")) }
+		affected = func(ids []string) bool {
+			return slices.ContainsFunc(h.State.Snapshot().Groups, func(g state.Group) bool { return slices.ContainsFunc(ids, g.Has) })
+		}
+		groups = true
+	case pageGroup:
+		number, _ := strconv.Atoi(r.URL.Query().Get("group"))
+		region = func() templ.Component { return groupLive(h.groupDetail(number)) }
+		affected = func(ids []string) bool {
+			group, _ := h.State.Group(number)
+			return slices.ContainsFunc(ids, group.Has)
+		}
+		groups = true
 	case pagePairing:
 		region = func() templ.Component { return pairingLive(h.pairingView("")) }
 		affected = func(ids []string) bool {
@@ -143,7 +161,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 				sendRegion()
 			case page == pageDevices:
 				h.sendRows(stream, change)
-			case page == pagePairing && change.Pairing, affected(change.Devices):
+			case page == pagePairing && change.Pairing, groups && change.Groups, affected(change.Devices):
 				sendRegion()
 			}
 		}

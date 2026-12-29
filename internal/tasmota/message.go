@@ -39,6 +39,8 @@ type Message struct {
 	ActiveEndpoints []int
 	// Clusters are the clusters of one endpoint (ZbProbe and pairing).
 	Clusters *ClusterReport
+	// GroupAnswers are answers of devices about groups and scenes.
+	GroupAnswers []GroupAnswer
 	// Response is the answer of a device to a command or to a written attribute.
 	Response *Response
 	// PermitJoin says whether new devices can join now (ZbState).
@@ -174,9 +176,9 @@ func (t Topics) Parse(topic string, payload []byte) (Message, error) {
 		case "ZbStatus1":
 			message.DeviceList = parseDeviceList(raw)
 		case "ZbInfo":
-			message.Info = parseDevices(raw, false)
+			message.Info, _ = parseDevices(raw, false)
 		case "ZbReceived":
-			message.Received = parseDevices(raw, true)
+			message.Received, message.GroupAnswers = parseDevices(raw, true)
 		case "ZbResponse":
 			message.Response = parseResponse(raw)
 		case "ZbState":
@@ -315,12 +317,11 @@ func parseDeviceList(raw json.RawMessage) []DeviceRef {
 // parseDevices reads {"0xE1A7":{"Device":"0xE1A7",…}}. The address is taken
 // from "Device"; the key can be the device name (SetOption83). live is true for
 // ZbReceived and false for ZbInfo.
-func parseDevices(raw json.RawMessage, live bool) []DeviceReport {
+func parseDevices(raw json.RawMessage, live bool) (reports []DeviceReport, answers []GroupAnswer) {
 	var entries map[string]map[string]json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil {
-		return nil
+		return nil, nil
 	}
-	var reports []DeviceReport
 	for key, fields := range entries {
 		text := func(name string) string {
 			var s string
@@ -350,6 +351,9 @@ func parseDevices(raw json.RawMessage, live bool) []DeviceReport {
 		if live {
 			endpoint, _ := parseEndpoint(fields["Endpoint"])
 			report.Values = liveValues(fields, endpoint)
+			if answer := parseGroupAnswer(fields, report.ShortAddress, endpoint); answer != nil {
+				answers = append(answers, *answer)
+			}
 		} else {
 			report.Values, values = storedInfo(fields, report.Endpoints)
 		}
@@ -366,7 +370,7 @@ func parseDevices(raw json.RawMessage, live bool) []DeviceReport {
 		}
 		reports = append(reports, report)
 	}
-	return reports
+	return reports, answers
 }
 
 // noValues are fields of ZbReceived that are not attributes of the device.
@@ -378,7 +382,7 @@ var zoneBits = map[string]uint64{"Tamper": 0x04, "BatteryLow": 0x08}
 func liveValues(fields map[string]json.RawMessage, endpoint int) []Value {
 	var values []Value
 	for name, raw := range fields {
-		if text, ok := scalar(raw); ok && !slices.Contains(noValues, name) && valueAllowed(name, text) {
+		if text, ok := scalar(raw); ok && !slices.Contains(noValues, name) && !answerNames.MatchString(name) && valueAllowed(name, text) {
 			values = append(values, Value{Endpoint: endpoint, Name: name, Text: text})
 		}
 	}

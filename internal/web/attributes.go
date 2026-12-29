@@ -140,7 +140,7 @@ type AttributeOption struct{ Value, Label string }
 var usualClusters = []string{"0x0000", "0x0001", clusterOnOff, clusterLevel, clusterColor}
 
 func attributeChoice(d state.Device, write bool) AttributeChoice {
-	choice := AttributeChoice{Write: write, Endpoint: "1", ClustersKnown: clustersKnown(d)}
+	choice := AttributeChoice{Write: write, Endpoint: "1", ClustersKnown: d.ClustersKnown()}
 	first := true
 	for _, endpoint := range d.Endpoints {
 		if endpoint.ID == tasmota.EndpointGreenPower {

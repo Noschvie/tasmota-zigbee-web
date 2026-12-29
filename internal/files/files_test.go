@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Noschvie
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package clusters
+package files
 
 import (
 	"os"
@@ -17,10 +17,10 @@ var table = state.ClusterTable{"0x000D6F00AABBCCDD": {15: {Input: []string{"0x00
 
 func TestSaveAndLoad(t *testing.T) {
 	dir := t.TempDir()
-	file, err := Open(dir)
-	if err != nil {
+	if err := Check(dir); err != nil {
 		t.Fatal(err)
 	}
+	file := Clusters(dir)
 	if got, err := file.Load(); err != nil || len(got) != 0 {
 		t.Errorf("missing file = %v, %v", got, err)
 	}
@@ -45,7 +45,7 @@ func TestInvalidFileIsKept(t *testing.T) {
 			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			file, _ := Open(dir)
+			file := Clusters(dir)
 			if _, err := file.Load(); err == nil {
 				t.Fatal("invalid file accepted")
 			}
@@ -60,11 +60,27 @@ func TestInvalidFileIsKept(t *testing.T) {
 }
 
 func TestDirectoryProblems(t *testing.T) {
-	file, err := Open(filepath.Join(t.TempDir(), "missing"))
+	dir := filepath.Join(t.TempDir(), "missing")
+	err := Check(dir)
 	if err == nil || !strings.Contains(err.Error(), "not writable") {
 		t.Errorf("open = %v", err)
 	}
-	if file.Save(table) == nil {
+	if Clusters(dir).Save(table) == nil {
 		t.Error("save into a missing directory succeeded")
+	}
+}
+
+func TestGroups(t *testing.T) {
+	dir := t.TempDir()
+	want := state.GroupTable{100: {Name: "Living room", Members: []string{"0x000D6F00AABBCCDD"},
+		Scenes: []state.Scene{{ID: 1, Name: "Evening", Members: []string{"0x000D6F00AABBCCDD"}}}}, 7: {}}
+	if err := Groups(dir).Save(want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Groups(dir).Load(); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("loaded %v, %v, want %v", got, err, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "clusters.json")); err == nil {
+		t.Error("groups saved as clusters")
 	}
 }
