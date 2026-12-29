@@ -372,7 +372,7 @@ dialog.drawer[open] { display: flex; flex-direction: column; }
 	font-size: var(--fs-icon-lg);
 	cursor: pointer;
 }
-.dr > nav { display: flex; min-height: calc(3 * 44px); flex: 1; flex-direction: column; gap: 2px; margin: 12px -4px 0; padding: 0 4px; overflow: auto; }
+.dr > nav { display: flex; min-height: calc(4 * 44px); flex: 1; flex-direction: column; gap: 2px; margin: 12px -4px 0; padding: 0 4px; overflow: auto; }
 .dr .dr-item {
 	display: flex;
 	width: 100%;
@@ -710,6 +710,7 @@ a.device-name { color: var(--accent-fg); }
 .panel-region form { margin: 0; }
 .heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-btn); }
 .page-heading .heading-actions { flex: none; }
+@media (max-width: 44.99rem) { .page-heading .heading-actions { max-width: 100%; } }
 .page-heading h1 { overflow-wrap: anywhere; }
 .button:disabled { border-color: var(--line); background: var(--surface-soft); color: var(--subtle); cursor: not-allowed; }
 @media (hover: hover) { .button:disabled:hover { filter: none; } }
@@ -748,6 +749,17 @@ a.device-name { color: var(--accent-fg); }
 .attribute-value { font-family: var(--font-mono), monospace; overflow-wrap: anywhere; }
 .panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
 .button.danger { border-color: var(--bad-solid); background: var(--bad-solid); color: var(--on-bad); }
+
+/* Groups and scenes */
+.link-list { display: grid; gap: 3px; }
+.link-list a { width: fit-content; color: var(--accent-fg); overflow-wrap: anywhere; }
+@media (hover: hover) { .link-list a:hover { text-decoration: underline; } }
+.row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
+.check-list { display: grid; max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 7px; list-style: none; }
+.check-list li + li { border-top: 1px solid var(--line); }
+.check-list label { display: flex; min-height: var(--ctl); align-items: center; gap: 10px; padding: 6px 12px; cursor: pointer; }
+.check-list input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--accent); }
+.fields p { margin: 0; }
 
 .pairing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .pairing > div:first-child { flex: 1 1 280px; }

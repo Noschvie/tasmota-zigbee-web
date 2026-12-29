@@ -31,6 +31,7 @@ type fixture struct {
 	store  *state.Store
 	bridge *simbridge.Bridge
 	saved  *atomic.Pointer[state.ClusterTable]
+	groups *atomic.Pointer[state.GroupTable]
 }
 
 // start connects a service to a simulated bridge over a real MQTT connection.
@@ -61,12 +62,14 @@ func startWith(t *testing.T, known state.ClusterTable, prepare func(*simbridge.B
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	saved := new(atomic.Pointer[state.ClusterTable])
-	store := state.New("bridge", known, nil)
+	saved, groups := new(atomic.Pointer[state.ClusterTable]), new(atomic.Pointer[state.GroupTable])
+	store := state.New("bridge", known, nil, nil)
 	var service *Service
 	client := mqtt.New(config.MQTTConfig{Broker: &url.URL{Scheme: "mqtt", Host: bridge.Address()}, ClientID: "test"}, logger,
 		func(s mqtt.State) { service.ConnectionChanged(s.Phase == mqtt.Connected, s.Error+s.SubscribeError) })
-	service = New(topics, store, client.Publish, func(table state.ClusterTable) error { saved.Store(&table); return nil },
+	service = New(topics, store, client.Publish, Files{
+		Clusters: func(table state.ClusterTable) error { saved.Store(&table); return nil },
+		Groups:   func(table state.GroupTable) error { groups.Store(&table); return nil }},
 		timeouts, logger)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -75,7 +78,7 @@ func startWith(t *testing.T, known state.ClusterTable, prepare func(*simbridge.B
 	go func() { _ = client.Run(ctx, topics.Subscriptions(), service.HandleMessage); done <- struct{}{} }()
 	t.Cleanup(func() { cancel(); <-done; <-done })
 
-	f := fixture{service, store, bridge, saved}
+	f := fixture{service, store, bridge, saved, groups}
 	f.eventually(t, "devices with details", func() bool {
 		d, b, _ := store.Device(lamp)
 		q, _, _ := store.Device(quiet)

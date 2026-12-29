@@ -1,0 +1,386 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
+)
+
+templ GroupsPage(meta PageMeta, view GroupsView) {
+	@Layout(meta, view.Bridge) {
+		@groupsLive(view)
+		@dialog("create-group", "New group", "/groups", "Create", false) {
+			<div id="create-group-fields" class="fields"></div>
+		}
+	}
+}
+
+templ groupsLive(view GroupsView) {
+	<div id={ liveID } class="panel-region list" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+		<div class="page-heading">
+			<div>
+				<h1>Groups</h1>
+				<p class="subtitle">Devices that are switched together. Each device remembers its groups and scenes itself.</p>
+			</div>
+			<div class="heading-actions">
+				if view.Read.Running {
+					<span class="command-state" role="status">Reading…</span>
+				} else if view.Read.Error != "" {
+					<span class="command-state failed" role="alert">{ view.Read.Error }</span>
+				}
+				<button class="button secondary" type="button" id="read-groups" hx-post={ string(appURL(ctx, "/groups/read")) } hx-target="#live" hx-swap="outerHTML" disabled?={ view.Read.Locked }>Read from devices</button>
+				<button
+					class="button"
+					type="button"
+					id="create-group"
+					data-dialog="create-group-dialog"
+					hx-get={ string(appURL(ctx, "/groups/new")) }
+					hx-target="#create-group-fields"
+					hx-swap="innerHTML"
+					hx-indicator="#create-group-fields"
+				>New group</button>
+			</div>
+		</div>
+		@bridgeNotices(view.Bridge)
+		<section class="panel table-panel" aria-label="Groups">
+			if len(view.Groups) == 0 {
+				<p class="empty-hint">No groups known yet. Create one, or read those that the devices belong to already.</p>
+			} else {
+				<div class="table-scroll">
+					<table class="device-table">
+						<thead>
+							<tr>
+								<th>GROUP</th>
+								<th class="col-members">DEVICES</th>
+								<th class="col-signal">SCENES</th>
+								<th>STATE</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, group := range view.Groups {
+								<tr>
+									<td>
+										<a class="device-name" id={ "open-" + group.Number } href={ appURL(ctx, group.Path) }>{ group.Label }</a>
+										<span class="cell-sub">Number { group.Number }</span>
+									</td>
+									<td class="col-members">
+										if len(group.Members) == 0 {
+											<span class="command-state">None</span>
+										} else {
+											{ group.MemberNames() }
+										}
+									</td>
+									<td class="col-signal num">{ strconv.Itoa(len(group.Scenes)) }</td>
+									<td>
+										<div class="power">
+											if group.Switchable {
+												@powerButtons("group-"+group.Number, group.Label, group.ActionPath("power")+"?list", "#live", group.Power, group.Locked)
+											}
+											@groupState(group)
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+	</div>
+}
+
+// groupState is the last switching in the list, or what the switch cannot show.
+// Other problems are on the page of the group.
+templ groupState(group GroupView) {
+	if group.Running {
+		<span class="command-state" role="status">Running…</span>
+	} else if group.Error != "" && group.Kind == state.Power {
+		<span class="command-state failed" role="alert">{ group.Error }</span>
+	} else if group.Switchable {
+		if group.PowerText != "" {
+			<span class="command-state">{ group.PowerText }</span>
+		}
+	} else {
+		<span class="command-state">No devices to switch</span>
+	}
+}
+
+templ newGroupFields(number string) {
+	<label class="field">
+		<span>Name</span>
+		<input type="text" name="name" maxlength={ strconv.Itoa(tasmota.MaxLabelLength) } required autocomplete="off"/>
+	</label>
+	<label class="field">
+		<span>Number</span>
+		<input type="text" name="number" inputmode="numeric" required autocomplete="off" value={ number } aria-describedby="number-help"/>
+	</label>
+	<p class="hint" id="number-help">The Zigbee network only knows the number. Keep the suggested one, unless a remote control already uses a certain number.</p>
+}
+
+templ GroupPage(meta PageMeta, view GroupDetailView) {
+	@Layout(meta, view.Bridge) {
+		@groupLive(view)
+		// The dialogs are outside the live region, so an update never
+		// interrupts typing.
+		@dialog("group-name", "Rename group", view.Group.ActionPath("name"), "Rename", false) {
+			@nameField()
+		}
+		@dialog("remove-group", "Remove group", view.Group.ActionPath("remove"), "Remove", true) {
+			<p>All devices are asked to leave the group. They stay paired, but forget the scenes of the group.</p>
+			<p class="hint">The group stays with the devices that do not answer, because they would still follow it. Switch on their power and remove it once more.</p>
+		}
+		@dialog("add-members", "Add devices", view.Group.ActionPath("members"), "Add", false) {
+			<div id="add-members-fields" class="fields"></div>
+		}
+		@dialog("remove-member", "Remove from group", view.Group.ActionPath("members", "remove"), "Remove", true) {
+			<input type="hidden" name="device" data-item/>
+			<p><strong data-label></strong> leaves the group and forgets its scenes. The device stays paired.</p>
+		}
+		@dialog("store-scene", "Store scene", view.Group.ActionPath("scenes"), "Store", false) {
+			<p>The devices of the group remember their current state. Set them as you want them before you store the scene.</p>
+			@nameField()
+		}
+		@dialog("update-scene", "Store scene again", view.Group.ActionPath("scenes", "store"), "Store", false) {
+			<input type="hidden" name="scene" data-item/>
+			<p>The current state of the devices replaces what they have stored as <strong data-label></strong>.</p>
+		}
+		@dialog("scene-name", "Rename scene", view.Group.ActionPath("scenes", "name"), "Rename", false) {
+			<input type="hidden" name="scene" data-item/>
+			@nameField()
+		}
+		@dialog("remove-scene", "Remove scene", view.Group.ActionPath("scenes", "remove"), "Remove", true) {
+			<input type="hidden" name="scene" data-item/>
+			<p>All devices of the group forget the scene <strong data-label></strong>. Their current state does not change.</p>
+		}
+	}
+}
+
+templ nameField() {
+	<label class="field">
+		<span>Name</span>
+		<input type="text" name="name" maxlength={ strconv.Itoa(tasmota.MaxLabelLength) } required autocomplete="off" data-initial/>
+	</label>
+}
+
+// dialog is a form that answers with the live region or, for a problem, with
+// the error line.
+templ dialog(name, title, path, button string, danger bool) {
+	<dialog id={ name + "-dialog" } class="dialog" aria-labelledby={ name + "-title" }>
+		<form hx-post={ string(appURL(ctx, path)) } hx-target="#live" hx-swap="outerHTML">
+			<h2 id={ name + "-title" }>{ title }</h2>
+			{ children... }
+			<div id={ name + "-error" } class="dialog-error" role="alert"></div>
+			<div class="dialog-buttons">
+				<button class="button secondary" type="button" data-close>Cancel</button>
+				<button class={ "button", templ.KV("danger", danger) } type="submit">{ button }</button>
+			</div>
+		</form>
+	</dialog>
+}
+
+// memberFields are the devices to choose from.
+templ memberFields(devices []MemberView) {
+	if len(devices) == 0 {
+		<p>There is no other device that can be added. Sensors and remote controls cannot belong to a group.</p>
+	} else {
+		<ul class="check-list">
+			for _, device := range devices {
+				<li>
+					<label>
+						<input type="checkbox" name="device" value={ device.ID }/>
+						<span>
+							{ device.Label }
+							if device.Model != "" {
+								<span class="cell-sub">{ device.Model }</span>
+							}
+						</span>
+					</label>
+				</li>
+			}
+		</ul>
+		<p class="hint">The devices need power. Of a device with several outputs, only the first one is added.</p>
+	}
+}
+
+templ groupLive(view GroupDetailView) {
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken } data-title={ view.Group.Label }>
+		<nav class="crumbs" aria-label="Breadcrumb">
+			<a id="crumb-groups" href={ appURL(ctx, "/groups") }>Groups</a>
+			<span class="crumb-separator" aria-hidden="true">/</span>
+			<span aria-current="page">{ view.Group.Label }</span>
+		</nav>
+		<div class="page-heading">
+			<div>
+				<h1>{ view.Group.Label }</h1>
+			</div>
+			if view.Known {
+				<div class="heading-actions">
+					<button class="button secondary" type="button" id="rename" data-dialog="group-name-dialog" data-value={ view.Group.Name }>Rename</button>
+				</div>
+			}
+		</div>
+		@bridgeNotices(view.Bridge)
+		if !view.Known {
+			<div class="notice warning" role="alert"><strong>Unknown group</strong>There is no group with the number { view.Group.Number }, or it has just been removed.</div>
+		} else {
+			<div class="panel-grid">
+				<section class="panel" aria-label="Control">
+					<h2>Control</h2>
+					<div class="controls">
+						if view.Group.Switchable {
+							<div class="control">
+								<span class="control-label">Power</span>
+								@powerButtons("group", view.Group.Label, view.Group.ActionPath("power"), "#live", view.Group.Power, view.Group.Locked)
+								if view.Group.Kind == state.Power && (view.Group.Running || view.Group.Error != "") {
+									@controlState(view.Group.CommandView, state.Power, true)
+								} else if view.Group.PowerText != "" {
+									<span class="command-state">{ view.Group.PowerText }</span>
+								}
+							</div>
+						}
+						if view.Group.Brightness != nil {
+							@slider(view.Group.ActionPath("dimmer"), view.Group.CommandView, *view.Group.Brightness)
+						}
+						if view.Group.ColorTemp != nil {
+							@slider(view.Group.ActionPath("color-temperature"), view.Group.CommandView, *view.Group.ColorTemp)
+						}
+						if !view.Group.Switchable && view.Group.Brightness == nil && view.Group.ColorTemp == nil {
+							<p class="hint">Add devices to control them together.</p>
+						}
+					</div>
+				</section>
+				<section class="panel" aria-label="Details">
+					<h2>Details</h2>
+					<dl class="field-list">
+						<dt>Number</dt>
+						<dd class="text-value">{ view.Group.Number }</dd>
+						<dt>Devices</dt>
+						<dd class="text-value">{ strconv.Itoa(len(view.Group.Members)) }</dd>
+						<dt>Scenes</dt>
+						<dd class="text-value">{ strconv.Itoa(len(view.Group.Scenes)) }</dd>
+					</dl>
+					<div class="panel-actions">
+						<button class="button secondary" type="button" id="remove" data-dialog="remove-group-dialog" disabled?={ view.Group.Locked }>Remove group</button>
+						@controlState(view.Group.CommandView, state.RemoveGroup, true)
+					</div>
+				</section>
+			</div>
+			@membersPanel(view.Group)
+			@scenesPanel(view.Group)
+		}
+	</div>
+}
+
+templ membersPanel(group GroupView) {
+	<section class="panel table-panel" aria-label="Devices">
+		<div class="panel-heading">
+			<h2>Devices</h2>
+			<div class="heading-actions">
+				@controlState(group.CommandView, state.AddMembers, true)
+				@controlState(group.CommandView, state.RemoveMember, true)
+				<button
+					class="button secondary"
+					type="button"
+					id="add-members"
+					data-dialog="add-members-dialog"
+					hx-get={ string(appURL(ctx, group.ActionPath("members"))) }
+					hx-target="#add-members-fields"
+					hx-swap="innerHTML"
+					hx-indicator="#add-members-fields"
+					disabled?={ group.Locked }
+				>Add devices</button>
+			</div>
+		</div>
+		if len(group.Members) == 0 {
+			<p class="empty-hint">The group has no devices yet.</p>
+		} else {
+			<div class="table-scroll">
+				<table class="device-table">
+					<thead>
+						<tr>
+							<th>DEVICE</th>
+							<th class="col-signal">STATUS</th>
+							<th>STATE</th>
+							<th><span class="sr-only">Actions</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, member := range group.Members {
+							<tr>
+								<td>
+									if member.Known {
+										<a class="device-name" id={ "open-" + member.ID } href={ appURL(ctx, "/devices/"+member.ID) }>{ member.Label }</a>
+									} else {
+										<span class="device-name">{ member.Label }</span>
+									}
+									if member.Model != "" {
+										<span class="cell-sub">{ member.Model }</span>
+									}
+								</td>
+								<td class="col-signal"><span class="device-state"><span class={ "status-indicator", member.StatusIndicator } aria-hidden="true"></span>{ member.StatusLabel }</span></td>
+								<td>{ member.State }</td>
+								<td>
+									<div class="row-actions">
+										<button class="button secondary" type="button" id={ "leave-" + member.ID } data-dialog="remove-member-dialog" data-item={ member.ID } data-label={ member.Label } aria-label={ "Remove " + member.Label + " from the group" } disabled?={ group.Locked }>Remove</button>
+									</div>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
+}
+
+templ scenesPanel(group GroupView) {
+	<section class="panel table-panel" aria-label="Scenes">
+		<div class="panel-heading">
+			<h2>Scenes</h2>
+			<div class="heading-actions">
+				@controlState(group.CommandView, state.StoreScene, true)
+				@controlState(group.CommandView, state.RecallScene, true)
+				@controlState(group.CommandView, state.RemoveScene, true)
+				<button class="button secondary" type="button" id="store-scene" data-dialog="store-scene-dialog" disabled?={ group.Locked || len(group.Members) == 0 }>Store scene</button>
+			</div>
+		</div>
+		if len(group.Scenes) == 0 {
+			<p class="empty-hint">No scenes yet. A scene restores power, brightness and color temperature of all devices at once.</p>
+		} else {
+			<div class="table-scroll">
+				<table class="device-table">
+					<thead>
+						<tr>
+							<th>SCENE</th>
+							<th class="col-members">STORED IN</th>
+							<th><span class="sr-only">Actions</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, scene := range group.Scenes {
+							<tr>
+								<td>
+									<span class="device-name">{ scene.Label }</span>
+									<span class="cell-sub">Number { scene.Number }</span>
+								</td>
+								<td class="col-members">{ scene.Stored }</td>
+								<td>
+									<div class="row-actions">
+										<button class="button" type="button" id={ "recall-" + scene.Number } name="scene" value={ scene.Number } hx-post={ string(appURL(ctx, group.ActionPath("scenes", "recall"))) } hx-target="#live" hx-swap="outerHTML" aria-label={ "Recall " + scene.Label } disabled?={ group.Locked }>Recall</button>
+										<button class="button secondary" type="button" id={ "update-" + scene.Number } data-dialog="update-scene-dialog" data-item={ scene.Number } data-label={ scene.Label } aria-label={ "Store " + scene.Label + " again" } disabled?={ group.Locked }>Store again</button>
+										<button class="button secondary" type="button" id={ "name-" + scene.Number } data-dialog="scene-name-dialog" data-item={ scene.Number } data-value={ scene.Name } aria-label={ "Rename " + scene.Label }>Rename</button>
+										<button class="button secondary" type="button" id={ "forget-" + scene.Number } data-dialog="remove-scene-dialog" data-item={ scene.Number } data-label={ scene.Label } aria-label={ "Remove " + scene.Label } disabled?={ group.Locked }>Remove</button>
+									</div>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
+}

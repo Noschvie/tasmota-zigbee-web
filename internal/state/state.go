@@ -84,9 +84,17 @@ const (
 	// The next two are about any attribute of a device.
 	ReadAttribute  CommandKind = "read-attribute"
 	WriteAttribute CommandKind = "write-attribute"
+	// The others are commands for groups.
+	AddMembers   CommandKind = "add-members"
+	RemoveMember CommandKind = "remove-member"
+	StoreScene   CommandKind = "store-scene"
+	RecallScene  CommandKind = "recall-scene"
+	RemoveScene  CommandKind = "remove-scene"
+	RemoveGroup  CommandKind = "remove-group"
+	ReadGroups   CommandKind = "read-groups"
 )
 
-// CommandStatus is the last command for a device or for pairing.
+// CommandStatus is the last command for a device, a group or for pairing.
 type CommandStatus struct {
 	Kind  CommandKind
 	Phase CommandPhase
@@ -162,6 +170,9 @@ func (d Device) Complete() bool { return d.IEEEAddress != "" }
 type Snapshot struct {
 	Bridge  Bridge
 	Devices []Device // sorted by name
+	Groups  []Group  // sorted by name
+	// GroupsRead is the last command that read the groups from the devices.
+	GroupsRead CommandStatus
 	// Revision grows with every change, also across restarts, so a browser
 	// can drop a late answer that is older than what it shows.
 	Revision uint64
@@ -171,6 +182,7 @@ type Snapshot struct {
 type Change struct {
 	Bridge  bool
 	Pairing bool
+	Groups  bool     // any group
 	Devices []string // ids of changed, new and removed devices
 }
 
@@ -182,17 +194,22 @@ type Store struct {
 	bridge   Bridge
 	devices  map[string]*Device // by ID
 	clusters ClusterTable
-	revision uint64 // see Snapshot
+	groups   map[int]*Group
+	// groupsRead is the command that reads all groups; no other command for
+	// groups can run meanwhile.
+	groupsRead CommandStatus
+	revision   uint64 // see Snapshot
 }
 
-// New returns a state without devices. clusters are the known ones from the
-// last run. notify is called after every change, without locks held; nil is
+// New returns a state without devices. clusters and groups are the known ones
+// from the last run. notify is called after every change, without locks held; nil is
 // allowed.
-func New(bridgeName string, clusters ClusterTable, notify func(Change)) *Store {
+func New(bridgeName string, clusters ClusterTable, groups GroupTable, notify func(Change)) *Store {
 	if notify == nil {
 		notify = func(Change) {}
 	}
 	return &Store{notify: notify, bridge: Bridge{Name: bridgeName}, devices: map[string]*Device{}, clusters: clusters.clone(),
+		groups: groups.load(),
 		// Larger than all revisions of the last run, which open pages still show.
 		revision: uint64(time.Now().UnixMilli())}
 }
@@ -201,7 +218,7 @@ func New(bridgeName string, clusters ClusterTable, notify func(Change)) *Store {
 func (s *Store) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	snapshot := Snapshot{Bridge: s.copyBridge(), Revision: s.revision}
+	snapshot := Snapshot{Bridge: s.copyBridge(), Groups: s.copyGroups(), GroupsRead: s.groupsRead, Revision: s.revision}
 	for _, device := range s.devices {
 		snapshot.Devices = append(snapshot.Devices, *device)
 	}
@@ -416,16 +433,22 @@ func (s *Store) SetClusters(report tasmota.ClusterReport) bool {
 	return true
 }
 
-// Remove forgets a device and its clusters.
+// Remove forgets a device with its clusters and groups.
 func (s *Store) Remove(id string) {
 	s.mu.Lock()
 	_, ok := s.devices[id]
 	delete(s.devices, id)
 	delete(s.clusters, id)
+	grouped := false
+	for _, group := range s.groups {
+		if group.leave(id) {
+			grouped = true
+		}
+	}
 	s.revision++
 	s.mu.Unlock()
 	if ok {
-		s.changed([]string{id})
+		s.notify(Change{Devices: []string{id}, Groups: grouped})
 	}
 }
 

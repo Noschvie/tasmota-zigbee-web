@@ -63,14 +63,14 @@ templ deviceLive(view DetailView) {
 							<div class="control">
 								<span class="control-label">Power</span>
 								@powerSwitch(view.Device, "#live")
-								@controlState(view.Device, state.Power, view.Device.Power != nil)
+								@controlState(view.Device.CommandView, state.Power, view.Device.Power != nil)
 							</div>
 						}
 						if view.Brightness != nil {
-							@slider(view.Device, *view.Brightness)
+							@slider(view.Device.Path("dimmer"), view.Device.CommandView, *view.Brightness)
 						}
 						if view.ColorTemp != nil {
-							@slider(view.Device, *view.ColorTemp)
+							@slider(view.Device.Path("color-temperature"), view.Device.CommandView, *view.ColorTemp)
 						}
 						if !view.Device.Switchable && view.Brightness == nil && view.ColorTemp == nil {
 							<p class="hint">This device has no functions that can be controlled here.</p>
@@ -90,10 +90,18 @@ templ deviceLive(view DetailView) {
 						<dd>{ view.Device.IEEEAddress }</dd>
 						<dt>Short address</dt>
 						<dd>{ view.Device.ShortAddress }</dd>
+						if len(view.Groups) > 0 {
+							<dt>Groups</dt>
+							<dd class="text-value link-list">
+								for _, group := range view.Groups {
+									<a id={ "group-" + group.Number } href={ appURL(ctx, group.Path) }>{ group.Label }</a>
+								}
+							</dd>
+						}
 					</dl>
 					<div class="panel-actions">
 						<button class="button secondary" type="button" id="remove" data-dialog="remove-dialog" disabled?={ view.Device.Locked }>Remove device</button>
-						@controlState(view.Device, state.Remove, true)
+						@controlState(view.Device.CommandView, state.Remove, true)
 					</div>
 				</section>
 			</div>
@@ -112,7 +120,7 @@ func actionFailed(kind state.CommandKind) string {
 
 // slider sends its value when it is released. The value in words follows the
 // slider meanwhile (app.js).
-templ slider(device DeviceView, view SliderView) {
+templ slider(path string, command CommandView, view SliderView) {
 	<div class="control">
 		<label class="control-label" for={ string(view.Kind) }>{ view.Label }</label>
 		<div class="slider">
@@ -125,25 +133,25 @@ templ slider(device DeviceView, view SliderView) {
 				value={ strconv.Itoa(view.Value) }
 				aria-valuetext={ view.Text() }
 				autocomplete="off"
-				hx-post={ string(appURL(ctx, device.Path(string(view.Kind)))) }
+				hx-post={ string(appURL(ctx, path)) }
 				hx-trigger="change delay:400ms"
 				hx-target="#live"
 				hx-swap="outerHTML"
-				disabled?={ device.Locked }
+				disabled?={ command.Locked }
 			/>
 			<span class="slider-ends" aria-hidden="true"><span>{ view.Low }</span><span>{ view.High }</span></span>
 		</div>
 		<output class="control-value" for={ string(view.Kind) }>{ view.Text() }</output>
-		@controlState(device, view.Kind, true)
+		@controlState(command, view.Kind, true)
 	</div>
 }
 
 // controlState is the progress or the error of the command of one control.
-templ controlState(device DeviceView, kind state.CommandKind, reported bool) {
-	if device.Kind == kind && device.Running {
+templ controlState(command CommandView, kind state.CommandKind, reported bool) {
+	if command.Kind == kind && command.Running {
 		<span class="command-state" role="status">Running…</span>
-	} else if device.Kind == kind && device.Error != "" {
-		<span class="command-state failed" role="alert">{ device.Error }</span>
+	} else if command.Kind == kind && command.Error != "" {
+		<span class="command-state failed" role="alert">{ command.Error }</span>
 	} else if !reported {
 		<span class="command-state">Not reported yet</span>
 	}
@@ -169,8 +177,8 @@ templ attributesPanel(view DetailView) {
 		<div class="panel-heading">
 			<h2>Attributes</h2>
 			<div class="heading-actions">
-				@controlState(view.Device, state.ReadAttribute, true)
-				@controlState(view.Device, state.WriteAttribute, true)
+				@controlState(view.Device.CommandView, state.ReadAttribute, true)
+				@controlState(view.Device.CommandView, state.WriteAttribute, true)
 				@attributeButton(view.Device, state.ReadAttribute, "read", "Read")
 				@attributeButton(view.Device, state.WriteAttribute, "write", "Write")
 			</div>
@@ -225,7 +233,7 @@ templ endpointsPanel(view DetailView) {
 		<div class="panel-heading">
 			<h2>Endpoints and clusters</h2>
 			<div class="heading-actions">
-				@controlState(view.Device, state.Probe, true)
+				@controlState(view.Device.CommandView, state.Probe, true)
 				<button class="button secondary" type="button" id="probe" data-dialog="probe-dialog" disabled?={ view.Device.Locked }>Probe</button>
 			</div>
 		</div>

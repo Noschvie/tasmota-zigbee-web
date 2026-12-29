@@ -80,6 +80,8 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request, run func() error) 
 		return http.StatusBadRequest, sentence(strings.TrimPrefix(err.Error(), commands.ErrInvalid.Error()+": "))
 	case errors.Is(err, commands.ErrUnknownDevice):
 		return http.StatusNotFound, "This device is no longer known to the bridge."
+	case errors.Is(err, commands.ErrUnknownGroup):
+		return http.StatusNotFound, "This group does not exist any more."
 	case errors.Is(err, commands.ErrBusy):
 		return http.StatusConflict, "Another command is still running."
 	case errors.Is(err, commands.ErrIncomplete):
@@ -102,10 +104,7 @@ var dialogKinds = []state.CommandKind{state.Name, state.Probe, state.Remove, sta
 // device list, the region of the device page, or a dialog.
 func (h *handler) answerDevice(w http.ResponseWriter, r *http.Request, status int, id string, kind state.CommandKind, problem string) {
 	if problem != "" && slices.Contains(dialogKinds, kind) {
-		// The dialog stays open, so that what was typed is not lost.
-		w.Header().Set("HX-Retarget", "#"+string(kind)+"-error")
-		w.Header().Set("HX-Reswap", "innerHTML")
-		h.render(w, r, status, dialogProblem(problem))
+		h.answerDialog(w, r, status, string(kind), problem)
 		return
 	}
 	if r.Header.Get("HX-Target") == liveID {
@@ -122,4 +121,12 @@ func (h *handler) answerDevice(w http.ResponseWriter, r *http.Request, status in
 	view := h.deviceView(device, bridge)
 	view.setProblem(kind, problem)
 	h.render(w, r, status, deviceRow(view))
+}
+
+// answerDialog shows a problem in a dialog, which stays open, so that what was
+// typed is not lost. Its error line has the id "<dialog>-error".
+func (h *handler) answerDialog(w http.ResponseWriter, r *http.Request, status int, dialog, problem string) {
+	w.Header().Set("HX-Retarget", "#"+dialog+"-error")
+	w.Header().Set("HX-Reswap", "innerHTML")
+	h.render(w, r, status, dialogProblem(problem))
 }

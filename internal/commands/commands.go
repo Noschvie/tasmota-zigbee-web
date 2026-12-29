@@ -50,10 +50,17 @@ var (
 	// ErrInvalid is wrapped by errors that explain what is wrong with a value.
 	ErrInvalid       = errors.New("invalid value")
 	ErrUnknownDevice = errors.New("unknown device")
+	ErrUnknownGroup  = errors.New("unknown group")
 	ErrIncomplete    = errors.New("the IEEE address of the device is not known yet")
 	ErrUnavailable   = errors.New("the bridge is not available")
 	ErrBusy          = errors.New("a command for this device is still running")
 )
+
+// Files store what the bridge does not keep. They are called after changes.
+type Files struct {
+	Clusters func(state.ClusterTable) error
+	Groups   func(state.GroupTable) error
+}
 
 // Service controls one bridge.
 type Service struct {
@@ -63,9 +70,9 @@ type Service struct {
 	logger   *slog.Logger
 	queue    *queue
 	wake     chan struct{}
-	// save stores the clusters, unsaved says that they have changed.
-	save    func(state.ClusterTable) error
-	unsaved chan struct{}
+	files    Files
+	// These say that the content of a file has changed.
+	unsavedClusters, unsavedGroups chan struct{}
 
 	mu     sync.Mutex
 	reload bool // read options, device list and all devices
@@ -108,9 +115,8 @@ func (s *Service) Stats() Stats {
 	return stats
 }
 
-// New returns the service of one bridge; call Run to start it. save stores the
-// clusters whenever a device has reported them.
-func New(topics tasmota.Topics, store *state.Store, publish Publisher, save func(state.ClusterTable) error, timeouts Timeouts, logger *slog.Logger) *Service {
+// New returns the service of one bridge; call Run to start it.
+func New(topics tasmota.Topics, store *state.Store, publish Publisher, files Files, timeouts Timeouts, logger *slog.Logger) *Service {
 	for _, t := range []struct {
 		value    *time.Duration
 		fallback time.Duration
@@ -131,7 +137,7 @@ func New(topics tasmota.Topics, store *state.Store, publish Publisher, save func
 	return &Service{
 		topics: topics, store: store, timeouts: timeouts, logger: logger,
 		queue: newQueue(topics, publish, timeouts.Readback, logger), wake: make(chan struct{}, 1),
-		save: save, unsaved: make(chan struct{}, 1),
+		files: files, unsavedClusters: make(chan struct{}, 1), unsavedGroups: make(chan struct{}, 1),
 		wanted: map[string]bool{}, asked: map[string]time.Time{},
 	}
 }
@@ -213,9 +219,14 @@ func (s *Service) HandleMessage(topic string, payload []byte, retained bool) {
 	}
 	if message.Clusters != nil {
 		if s.store.SetClusters(*message.Clusters) {
-			signal(s.unsaved)
+			signal(s.unsavedClusters)
 		} else {
 			s.want(message.Clusters.ShortAddress, false)
+		}
+	}
+	for _, answer := range message.GroupAnswers {
+		if s.store.ApplyGroupAnswer(answer) {
+			signal(s.unsavedGroups)
 		}
 	}
 	if message.Renamed != nil {
@@ -279,7 +290,12 @@ func (s *Service) Run(ctx context.Context) {
 	var background sync.WaitGroup
 	defer background.Wait()
 	background.Go(func() { s.queue.run(ctx) })
-	background.Go(func() { s.saveClusters(ctx) })
+	background.Go(func() {
+		s.saveChanges(ctx, "clusters", s.unsavedClusters, func() error { return s.files.Clusters(s.store.Clusters()) })
+	})
+	background.Go(func() {
+		s.saveChanges(ctx, "groups", s.unsavedGroups, func() error { return s.files.Groups(s.store.Groups()) })
+	})
 
 	for {
 		var retry <-chan time.Time
@@ -299,21 +315,21 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// saveClusters stores the clusters after every change until ctx ends.
-func (s *Service) saveClusters(ctx context.Context) {
+// saveChanges writes a file after every change until ctx ends.
+func (s *Service) saveChanges(ctx context.Context, what string, unsaved <-chan struct{}, save func() error) {
 	for last := false; !last; {
 		select {
-		case <-s.unsaved:
+		case <-unsaved:
 		case <-ctx.Done():
 			select { // a change right before the end
-			case <-s.unsaved:
+			case <-unsaved:
 				last = true
 			default:
 				return
 			}
 		}
-		if err := s.save(s.store.Clusters()); err != nil {
-			s.logger.Error("the clusters could not be saved", "error", err.Error())
+		if err := save(); err != nil {
+			s.logger.Error("the "+what+" could not be saved", "error", err.Error())
 		}
 	}
 }

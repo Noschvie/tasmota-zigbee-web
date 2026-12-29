@@ -74,6 +74,71 @@ func (f *fakeCommands) Remove(id string) error {
 	return f.err
 }
 
+func (f *fakeCommands) CreateGroup(id int, name string) error {
+	f.calls = append(f.calls, fmt.Sprint("create ", id, " ", name))
+	return f.err
+}
+
+func (f *fakeCommands) RenameGroup(id int, name string) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " name ", name))
+	return f.err
+}
+
+func (f *fakeCommands) RemoveGroup(id int) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " remove"))
+	return f.err
+}
+
+func (f *fakeCommands) GroupPower(id int, power tasmota.Power) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " ", power))
+	return f.err
+}
+
+func (f *fakeCommands) GroupDimmer(id, percent int) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " dimmer ", percent))
+	return f.err
+}
+
+func (f *fakeCommands) GroupColorTemperature(id, mired int) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " ct ", mired))
+	return f.err
+}
+
+func (f *fakeCommands) AddMembers(id int, devices []string) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " add ", devices))
+	return f.err
+}
+
+func (f *fakeCommands) RemoveMember(id int, device string) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " drop ", device))
+	return f.err
+}
+
+func (f *fakeCommands) StoreScene(id, scene int, name string) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " store ", scene, " ", name))
+	return f.err
+}
+
+func (f *fakeCommands) RenameScene(id, scene int, name string) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " scene ", scene, " name ", name))
+	return f.err
+}
+
+func (f *fakeCommands) RecallScene(id, scene int) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " recall ", scene))
+	return f.err
+}
+
+func (f *fakeCommands) RemoveScene(id, scene int) error {
+	f.calls = append(f.calls, fmt.Sprint("group ", id, " remove scene ", scene))
+	return f.err
+}
+
+func (f *fakeCommands) ReadGroups() error {
+	f.calls = append(f.calls, fmt.Sprint("read groups"))
+	return f.err
+}
+
 func (f *fakeCommands) PermitJoin(open bool) error {
 	f.calls = append(f.calls, fmt.Sprint("join ", open))
 	return f.err
@@ -91,7 +156,7 @@ func ptr[T any](v T) *T { return &v }
 func setup(t *testing.T, basePath string) (http.Handler, *state.Store, *fakeCommands, *live.Hub) {
 	t.Helper()
 	hub := live.NewHub()
-	store := state.New("bridge", nil, hub.Publish)
+	store := state.New("bridge", nil, nil, hub.Publish)
 	store.UpdateBridge(func(b *state.Bridge) { b.BrokerConnected, b.Presence, b.Ready = true, state.Online, true })
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: lamp, Name: `<b>Lamp</b>`, Power: ptr(true)})
 	fake := &fakeCommands{}

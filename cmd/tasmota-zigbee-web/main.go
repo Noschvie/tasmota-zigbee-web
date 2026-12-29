@@ -21,9 +21,9 @@ import (
 	// The distroless image has no time zone database; embed it so TZ works.
 	_ "time/tzdata"
 
-	"github.com/noschvie/tasmota-zigbee-web/internal/clusters"
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
 	"github.com/noschvie/tasmota-zigbee-web/internal/config"
+	"github.com/noschvie/tasmota-zigbee-web/internal/files"
 	"github.com/noschvie/tasmota-zigbee-web/internal/live"
 	"github.com/noschvie/tasmota-zigbee-web/internal/mqtt"
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
@@ -73,17 +73,21 @@ func run() error {
 	defer stop()
 
 	hub := live.NewHub()
-	// The devices can be controlled without the file, so problems with it only
-	// cost the clusters after a restart.
-	file, err := clusters.Open(cfg.DataDir)
-	if err != nil {
-		logger.Warn("clusters are lost with the next restart: check DATA_DIR and its owner", "dataDir", cfg.DataDir, "error", err.Error())
+	// The devices can be controlled without the files, so problems with them
+	// only cost clusters and groups after a restart.
+	if err := files.Check(cfg.DataDir); err != nil {
+		logger.Warn("clusters and groups are lost with the next restart: check DATA_DIR and its owner", "dataDir", cfg.DataDir, "error", err.Error())
 	}
-	known, err := file.Load()
+	clusterFile, groupFile := files.Clusters(cfg.DataDir), files.Groups(cfg.DataDir)
+	knownClusters, err := clusterFile.Load()
 	if err != nil {
 		logger.Error("the cluster file could not be read; probe the devices again", "error", err.Error())
 	}
-	store := state.New(cfg.Topics.Name(), known, hub.Publish)
+	knownGroups, err := groupFile.Load()
+	if err != nil {
+		logger.Error("the group file could not be read; read the groups from the devices again", "error", err.Error())
+	}
+	store := state.New(cfg.Topics.Name(), knownClusters, knownGroups, hub.Publish)
 	var service *commands.Service
 	client := mqtt.New(cfg.MQTT, logger.With("component", "mqtt"), func(s mqtt.State) {
 		problem := s.Error
@@ -92,7 +96,7 @@ func run() error {
 		}
 		service.ConnectionChanged(s.Phase == mqtt.Connected, problem)
 	})
-	service = commands.New(cfg.Topics, store, client.Publish, file.Save, commands.Timeouts{}, logger.With("component", "commands"))
+	service = commands.New(cfg.Topics, store, client.Publish, commands.Files{Clusters: clusterFile.Save, Groups: groupFile.Save}, commands.Timeouts{}, logger.With("component", "commands"))
 
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,

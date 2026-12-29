@@ -85,6 +85,10 @@ document.addEventListener("click", (event) => {
 			for (const menu of document.querySelectorAll("details[data-menu][open]")) menu.open = false;
 			for (const error of dialog.querySelectorAll(".dialog-error")) error.textContent = "";
 			for (const input of dialog.querySelectorAll("[data-initial]")) input.value = opener.dataset.value ?? "";
+			// A dialog for the rows of a table: which row, and its name.
+			for (const input of dialog.querySelectorAll("[data-item]")) input.value = opener.dataset.item ?? "";
+			for (const text of dialog.querySelectorAll("[data-label]")) text.textContent = opener.dataset.label ?? "";
+			dialog.dataset.opener = opener.id;
 			dialog.showModal();
 			dialog.querySelector("[data-initial]")?.select();
 		}
@@ -244,7 +248,7 @@ document.addEventListener("click", (event) => {
 		busyUntil = 0;
 		const dialog = event.detail.elt?.closest?.("dialog");
 		if (dialog && event.detail.successful) {
-			used = document.querySelector(`[data-dialog="${dialog.id}"]`)?.id ?? "";
+			used = dialog.dataset.opener ?? "";
 			dialog.close();
 		}
 		release();
