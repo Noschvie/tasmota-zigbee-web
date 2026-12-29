@@ -746,6 +746,51 @@ a.device-name { color: var(--accent-fg); }
 .cluster-list code { margin-right: 6px; color: var(--muted); font-family: var(--font-mono), monospace; }
 .endpoint-table td { vertical-align: top; }
 
+/* Device page: the heading holds everything that identifies the device in two
+   lines. From 45rem on it stays in place while the page scrolls; on a phone the
+   header of the app already shows the name. */
+.device-title { display: flex; align-items: baseline; gap: 8px; }
+.device-title .crumbs { flex: none; margin: 0; }
+.device-title h1 { margin: 0; }
+.device-facts { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 2px 0 0; padding: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; list-style: none; }
+.device-details .panel-heading { padding: 0; }
+.device-details .state-line { margin-top: 4px; }
+@media (min-width: 45rem) {
+	.page-body:has(.device-heading) { padding-top: 0; scroll-padding-top: 88px; scroll-padding-bottom: calc(var(--sb-h) + 8px); }
+	.page-body:has(.device-heading) > .notice { margin-top: 16px; }
+	.device-heading {
+		position: sticky;
+		z-index: 10;
+		top: 0;
+		align-items: center;
+		margin: 0 calc(-1 * var(--page-pad)) 14px;
+		padding: 8px var(--page-pad);
+		border-bottom: 1px solid var(--line);
+		background: var(--canvas);
+	}
+	.device-title .crumbs a { min-height: 0; position: relative; }
+	.device-title .crumbs a::before { position: absolute; inset: -12px -8px; content: ""; } /* 44 px to touch */
+}
+
+/* Sections that can be closed; the root element lists the open ones (app.js) */
+.section-toggle {
+	display: inline-flex;
+	min-height: var(--ctl);
+	align-items: center;
+	gap: 10px;
+	padding: 0 8px 0 0;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.section-caret { width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.section-toggle[aria-expanded="true"] .section-caret { transform: translateY(-2px) rotate(45deg); }
+.section-body { display: none; }
+[data-open~="attributes"] #attributes-body, [data-open~="endpoints"] #endpoints-body { display: block; }
+
 /* Values of sensors and attributes */
 .readings { font-size: var(--fs-body); font-weight: 500; font-variant-numeric: tabular-nums; }
 .readings-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 20px; margin: 12px 0 0; }
@@ -815,6 +860,9 @@ dialog.dialog::backdrop { background: var(--backdrop); }
 }
 .field input:focus, .field select:focus { outline: var(--focus-ring); outline-offset: var(--focus-inside-offset); outline-width: var(--focus-inside-width); border-color: var(--accent); }
 
+@media (min-width: 45rem) and (max-width: 56.25rem) {
+	.device-details .field-list { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
+}
 @media (max-width: 56.25rem) {
 	.panel-grid, .panel-grid.service-panels, .panel-grid.service-panels.four { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
 }
