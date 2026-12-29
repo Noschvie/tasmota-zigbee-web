@@ -23,10 +23,13 @@ services:
       - TASMOTA_TOPIC=${TASMOTA_TOPIC:-}
       - TASMOTA_FULL_TOPIC=${TASMOTA_FULL_TOPIC:-}
       - TASMOTA_PREFIXES=${TASMOTA_PREFIXES:-}
+      - KNX_GATEWAY_URL=${KNX_GATEWAY_URL:-}
+      - KNX_CLIENT_ID=${KNX_CLIENT_ID:-}
+      - KNX_CLIENT_SECRET=${KNX_CLIENT_SECRET:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - TZ=${TZ:-Europe/Vienna}
     volumes:
-      - ./volumes/data:/data     # clusters of the devices; must belong to the user above
+      - ./volumes/data:/data     # clusters, groups, KNX addresses; must belong to the user above
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

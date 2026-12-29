@@ -61,6 +61,9 @@ func TestInvalid(t *testing.T) {
 		"prefixes":              {map[string]string{"TASMOTA_PREFIXES": "cmnd,stat"}, "TASMOTA_PREFIXES"},
 		"base path":             {map[string]string{"BASE_PATH": "/a/../b"}, "BASE_PATH"},
 		"time zone":             {map[string]string{"TZ": "Europe/Nowhere"}, "TZ"},
+		"KNX without client":    {map[string]string{"KNX_GATEWAY_URL": "http://knx:3000"}, "KNX_CLIENT_ID and KNX_CLIENT_SECRET are required"},
+		"KNX without scheme":    {map[string]string{"KNX_GATEWAY_URL": "knx:3000"}, "KNX_GATEWAY_URL must be"},
+		"KNX with credentials":  {map[string]string{"KNX_GATEWAY_URL": "http://me:hidden@knx"}, "must not contain credentials"},
 		"log level":             {map[string]string{"LOG_LEVEL": "loud"}, "LOG_LEVEL"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -72,5 +75,15 @@ func TestInvalid(t *testing.T) {
 				t.Errorf("error repeats the password: %v", err)
 			}
 		})
+	}
+}
+
+func TestKNXIsOptional(t *testing.T) {
+	if cfg, err := load(map[string]string{"KNX_CLIENT_ID": "x"}); err != nil || cfg.KNX != nil {
+		t.Errorf("without a gateway: %+v, %v", cfg.KNX, err)
+	}
+	cfg, err := load(map[string]string{"KNX_GATEWAY_URL": "https://knx.example/", "KNX_CLIENT_ID": "x", "KNX_CLIENT_SECRET": "y"})
+	if err != nil || cfg.KNX == nil || cfg.KNX.URL.JoinPath("oauth/access").String() != "https://knx.example/oauth/access" {
+		t.Errorf("KNX = %+v, %v", cfg.KNX, err)
 	}
 }

@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+import "github.com/noschvie/tasmota-zigbee-web/internal/knx"
+
+templ knxPanel(device DeviceView, view KNXView) {
+	<section class="panel table-panel" aria-label="KNX">
+		<div class="panel-heading">
+			<h2>KNX</h2>
+			<div class="heading-actions">
+				<button
+					class="button secondary"
+					type="button"
+					id="knx"
+					data-dialog="knx-dialog"
+					hx-get={ string(appURL(ctx, device.Path("knx"))) }
+					hx-target="#knx-fields"
+					hx-swap="innerHTML"
+					hx-indicator="#knx-fields"
+				>Edit</button>
+			</div>
+		</div>
+		if !view.Linked {
+			<p class="empty-hint">Not linked. Group addresses let KNX push buttons and visualizations control this device.</p>
+		} else {
+			if view.Problem != "" {
+				<p class="knx-note failed" role="alert">No connection to the KNX gateway: { view.Problem }</p>
+			}
+			if view.Dropped != "" {
+				<p class="knx-note failed" role="alert">The last telegram was not carried out: { view.Dropped }</p>
+			}
+			<div class="table-scroll">
+				<table class="device-table knx-table">
+					<thead>
+						<tr>
+							<th>FUNCTION</th>
+							<th>GROUP ADDRESS</th>
+							<th>LAST VALUE</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, row := range view.Rows {
+							<tr>
+								<td>
+									<span class="device-name">{ row.Label }</span>
+									<span class="cell-sub">{ row.Direction }</span>
+								</td>
+								<td>
+									<code>{ row.Address }</code>
+									<span class="cell-sub">{ row.Title }</span>
+								</td>
+								<td>
+									if row.Problem != "" {
+										<span class="command-state failed">{ row.Problem }</span>
+									} else if row.Waiting {
+										<span class="command-state">Waiting: the gateway has not seen a telegram yet. The first one only makes the address known.</span>
+									} else if row.Value != "" {
+										{ row.Value }
+										<span class="cell-sub">{ row.At }</span>
+									} else {
+										<span class="command-state">None yet</span>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
+}
+
+templ knxDialog(view DetailView) {
+	<dialog id="knx-dialog" class="dialog" aria-labelledby="knx-title">
+		<form hx-post={ string(appURL(ctx, "/devices/"+view.ID+"/knx")) } hx-target="#live" hx-swap="outerHTML">
+			<h2 id="knx-title">KNX group addresses</h2>
+			<div id="knx-fields" class="fields"></div>
+			<div id="knx-error" class="dialog-error" role="alert"></div>
+			<div class="dialog-buttons">
+				<button class="button secondary" type="button" data-close>Cancel</button>
+				<button class="button" type="submit">Save</button>
+			</div>
+		</form>
+	</dialog>
+}
+
+// knxFields are the fields of the dialog. Without a brightness, only switching
+// can be linked.
+templ knxFields(link knx.Link, dimmable bool) {
+	@knxField("switch", "Switch, from KNX (1.001)", link.Switch)
+	@knxField("switch-status", "Switch status, to KNX (1.001)", link.SwitchStatus)
+	if dimmable {
+		@knxField("brightness", "Brightness in percent, from KNX (5.001)", link.Brightness)
+		@knxField("brightness-status", "Brightness status, to KNX (5.001)", link.BrightnessStatus)
+	}
+	<p class="hint">Leave out what you do not need; empty fields end the link. A status needs an address of its own, which nothing else writes to.</p>
+}
+
+templ knxField(name, label, value string) {
+	<label class="field">
+		<span>{ label }</span>
+		<input type="text" name={ name } value={ value } maxlength="8" placeholder="1/2/3" autocomplete="off"/>
+	</label>
+}

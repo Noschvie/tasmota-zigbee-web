@@ -20,7 +20,7 @@ templ ServicePage(meta PageMeta, view ServiceView) {
 templ serviceLive(view ServiceView) {
 	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
 		@bridgeNotices(view.Bridge)
-		<div class="panel-grid service-panels">
+		<div class={ "panel-grid", "service-panels", templ.KV("four", view.KNX != nil) }>
 			@tile("MQTT broker", view.Bridge.BrokerIndicator, view.Bridge.BrokerLabel) {
 				<dt>Last message</dt>
 				<dd class="text-value">{ view.LastMessage }</dd>
@@ -51,6 +51,20 @@ templ serviceLive(view ServiceView) {
 				if view.FailureAt != "" {
 					<dt>Last failure</dt>
 					<dd class="text-value">{ view.FailureAt }<span class="cell-sub">{ view.FailureText }</span></dd>
+				}
+			}
+			if view.KNX != nil {
+				@tile("KNX gateway", view.KNX.Indicator, view.KNX.Label) {
+					if view.KNX.Problem != "" {
+						<dt>Problem</dt>
+						<dd class="text-value">{ view.KNX.Problem }</dd>
+					}
+					<dt>Linked devices</dt>
+					<dd class="text-value">{ strconv.Itoa(view.KNX.Linked) }</dd>
+					<dt>Last telegram</dt>
+					<dd class="text-value">{ view.KNX.LastTelegram }</dd>
+					<dt>Last status sent</dt>
+					<dd class="text-value">{ view.KNX.LastStatus }</dd>
 				}
 			}
 		</div>

@@ -184,6 +184,7 @@ type Change struct {
 	Pairing bool
 	Groups  bool     // any group
 	Devices []string // ids of changed, new and removed devices
+	Removed []string // ids of devices that a user has removed
 }
 
 // Store holds the state of one bridge; safe for concurrent use.
@@ -448,7 +449,7 @@ func (s *Store) Remove(id string) {
 	s.revision++
 	s.mu.Unlock()
 	if ok {
-		s.notify(Change{Devices: []string{id}, Groups: grouped})
+		s.notify(Change{Devices: []string{id}, Removed: []string{id}, Groups: grouped})
 	}
 }
 

@@ -3,7 +3,7 @@
 
 // Package files keeps in JSON files what the bridge does not store: the
 // clusters of the devices, which it reports only while pairing and on a probe,
-// and the groups with their names and scenes.
+// the groups with their names and scenes, and the KNX group addresses.
 package files
 
 import (
@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
 )
 
@@ -32,6 +33,11 @@ func Clusters(dir string) File[state.ClusterTable] {
 // Groups is the file with the groups by number.
 func Groups(dir string) File[state.GroupTable] {
 	return File[state.GroupTable]{filepath.Join(dir, "groups.json"), "groups"}
+}
+
+// KNX is the file with the group addresses by IEEE address.
+func KNX(dir string) File[knx.Links] {
+	return File[knx.Links]{filepath.Join(dir, "knx.json"), "links"}
 }
 
 // Check reports whether files can be saved in dir, which must exist.

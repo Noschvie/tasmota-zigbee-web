@@ -24,6 +24,7 @@ import (
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
 	"github.com/noschvie/tasmota-zigbee-web/internal/config"
 	"github.com/noschvie/tasmota-zigbee-web/internal/files"
+	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
 	"github.com/noschvie/tasmota-zigbee-web/internal/live"
 	"github.com/noschvie/tasmota-zigbee-web/internal/mqtt"
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
@@ -74,9 +75,9 @@ func run() error {
 
 	hub := live.NewHub()
 	// The devices can be controlled without the files, so problems with them
-	// only cost clusters and groups after a restart.
+	// only cost their content after a restart.
 	if err := files.Check(cfg.DataDir); err != nil {
-		logger.Warn("clusters and groups are lost with the next restart: check DATA_DIR and its owner", "dataDir", cfg.DataDir, "error", err.Error())
+		logger.Warn("clusters, groups and KNX addresses are lost with the next restart: check DATA_DIR and its owner", "dataDir", cfg.DataDir, "error", err.Error())
 	}
 	clusterFile, groupFile := files.Clusters(cfg.DataDir), files.Groups(cfg.DataDir)
 	knownClusters, err := clusterFile.Load()
@@ -98,12 +99,25 @@ func run() error {
 	})
 	service = commands.New(cfg.Topics, store, client.Publish, commands.Files{Clusters: clusterFile.Save, Groups: groupFile.Save}, commands.Timeouts{}, logger.With("component", "commands"))
 
+	pages := web.Dependencies{
+		State: store, Commands: service, Live: hub,
+		BasePath: cfg.BasePath, Version: version, Location: cfg.Location, Logger: logger.With("component", "web"),
+	}
+	var knxModule *knx.Module
+	if cfg.KNX != nil {
+		file := files.KNX(cfg.DataDir)
+		links, err := file.Load()
+		if err != nil {
+			logger.Error("the file with the KNX group addresses could not be read; enter them again", "error", err.Error())
+		}
+		knxModule = knx.New(*cfg.KNX, knx.Dependencies{State: store, Commands: service, Live: hub, Links: links, Save: file.Save,
+			Logger: logger.With("component", "knx")})
+		pages.KNX = knxModule
+	}
+
 	server := &http.Server{
-		Addr: cfg.HTTPAddr,
-		Handler: web.NewHandler(web.Dependencies{
-			State: store, Commands: service, Live: hub,
-			BasePath: cfg.BasePath, Version: version, Location: cfg.Location, Logger: logger.With("component", "web"),
-		}),
+		Addr:              cfg.HTTPAddr,
+		Handler:           web.NewHandler(pages),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -119,6 +133,13 @@ func run() error {
 			errs <- fmt.Errorf("MQTT client: %w", err)
 		}
 	})
+	if knxModule != nil {
+		background.Go(func() {
+			if err := knxModule.Run(ctx); err != nil {
+				logger.Error("the KNX module has stopped", "error", err.Error())
+			}
+		})
+	}
 	go func() {
 		logger.Info("tasmota-zigbee-web started", "version", version, "addr", cfg.HTTPAddr, "basePath", cfg.BasePath,
 			"mqttBroker", cfg.MQTT.Broker.String(), "bridge", cfg.Topics.Name(), "timeZone", cfg.Location.String())

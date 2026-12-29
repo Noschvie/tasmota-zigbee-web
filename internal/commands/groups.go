@@ -105,7 +105,13 @@ func (s *Service) GroupDimmer(id, percent int) error {
 	if err != nil {
 		return err
 	}
-	return s.setGroup(id, c, state.Device.Dimmable)
+	return s.setGroupThen(id, c, state.Device.Dimmable, func(group state.Group) {
+		for _, member := range group.Members {
+			if d, _, ok := s.store.Device(member); ok && d.Dimmable() && (d.Reachable == nil || *d.Reachable) {
+				s.readPower(member, percent > 0)
+			}
+		}
+	})
 }
 
 // GroupColorTemperature sets the color temperature of all devices that have one.
@@ -118,13 +124,22 @@ func (s *Service) GroupColorTemperature(id, mired int) error {
 }
 
 func (s *Service) setGroup(id int, c change, concerned func(state.Device) bool) error {
+	return s.setGroupThen(id, c, concerned, func(state.Group) {})
+}
+
+// setGroupThen does the same and runs then after a success.
+func (s *Service) setGroupThen(id int, c change, concerned func(state.Device) bool, then func(state.Group)) error {
 	return s.groupAction(id, c.kind, func(group state.Group) string {
 		to := tasmota.ToGroup(id)
-		return s.askGroup(group.Members, concerned, c.command(to), s.readback(to, c.attribute),
+		problem := s.askGroup(group.Members, concerned, c.command(to), s.readback(to, c.attribute),
 			func(report tasmota.DeviceReport) (reported, ok bool) {
 				reported, ok, _ = c.check(report)
 				return reported, ok
 			})
+		if problem == "" {
+			then(group)
+		}
+		return problem
 	})
 }
 
