@@ -53,6 +53,11 @@ func (d Device) LightType() int {
 	return -1
 }
 
+// IsLight reports whether a device is, as far as known, a light.
+func (d Device) IsLight() bool {
+	return d.LightType() >= LightOnOff || d.Dimmable() || d.HasColorTemperature()
+}
+
 // Switchable reports whether a device gets a power switch.
 func (d Device) Switchable() bool {
 	return d.Power != nil || d.controllable(ClusterOnOff, !d.HasBattery())

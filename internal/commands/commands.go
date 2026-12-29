@@ -199,6 +199,9 @@ func (s *Service) HandleMessage(topic string, payload []byte, retained bool) {
 	for _, report := range message.Info {
 		s.store.Report(report)
 	}
+	for _, report := range message.Lights {
+		s.store.Report(report)
+	}
 	for _, report := range message.Received {
 		reachable := true
 		report.Reachable = &reachable

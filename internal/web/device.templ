@@ -20,6 +20,7 @@ templ DevicePage(meta PageMeta, view DetailView) {
 		@attributeDialog(view, state.ReadAttribute, "Read attribute", "Read")
 		@attributeDialog(view, state.WriteAttribute, "Write attribute", "Write")
 		@removeDialog(view)
+		@lightDialog(view)
 		if view.KNX != nil {
 			@knxDialog(view)
 		}
@@ -79,7 +80,7 @@ templ deviceLive(view DetailView) {
 						}
 						if !view.Device.Switchable && view.Brightness == nil && view.ColorTemp == nil {
 							<p class="hint">This device has no functions that can be controlled here.</p>
-						} else if !view.ClustersKnown && (view.Brightness == nil || view.ColorTemp == nil) {
+						} else if view.MoreControls() {
 							<p class="hint">More controls can appear once the clusters of the device are known.</p>
 						}
 					</div>
@@ -95,6 +96,10 @@ templ deviceLive(view DetailView) {
 						<dd>{ view.Device.IEEEAddress }</dd>
 						<dt>Short address</dt>
 						<dd>{ view.Device.ShortAddress }</dd>
+						if view.Light != nil {
+							<dt>Lamp type</dt>
+							<dd class="text-value">{ view.Light.Label }</dd>
+						}
 						if len(view.Groups) > 0 {
 							<dt>Groups</dt>
 							<dd class="text-value link-list">
@@ -105,8 +110,14 @@ templ deviceLive(view DetailView) {
 						}
 					</dl>
 					<div class="panel-actions">
+						if view.Light != nil {
+							<button class="button secondary" type="button" id="light-type" data-dialog="light-type-dialog" data-value={ view.Light.Value } disabled?={ view.Device.Locked }>Lamp type</button>
+						}
 						<button class="button secondary" type="button" id="remove" data-dialog="remove-dialog" disabled?={ view.Device.Locked }>Remove device</button>
+					</div>
+					<div class="state-line">
 						@controlState(view.Device.CommandView, state.Remove, true)
+						@controlState(view.Device.CommandView, state.Light, true)
 					</div>
 				</section>
 			</div>
@@ -328,6 +339,29 @@ templ probeDialog(view DetailView) {
 			<div class="dialog-buttons">
 				<button class="button secondary" type="button" data-close>Cancel</button>
 				<button class="button" type="submit">Probe</button>
+			</div>
+		</form>
+	</dialog>
+}
+
+templ lightDialog(view DetailView) {
+	<dialog id="light-type-dialog" class="dialog" aria-labelledby="light-type-title">
+		<form hx-post={ string(appURL(ctx, "/devices/"+view.ID+"/light-type")) } hx-target="#live" hx-swap="outerHTML">
+			<h2 id="light-type-title">Lamp type</h2>
+			<label class="field">
+				<span>What the lamp can do</span>
+				<select name="value" required data-initial aria-describedby="light-type-help light-type-error">
+					<option value="" disabled hidden>Choose…</option>
+					for value, label := range lightTypes {
+						<option value={ strconv.Itoa(value) }>{ label }</option>
+					}
+				</select>
+			</label>
+			<p class="hint" id="light-type-help">Only the matching controls are shown, whatever the device reports. The bridge stores the type and also uses it for its Hue and Alexa emulation.</p>
+			<div id="light-type-error" class="dialog-error" role="alert"></div>
+			<div class="dialog-buttons">
+				<button class="button secondary" type="button" data-close>Cancel</button>
+				<button class="button" type="submit">Save</button>
 			</div>
 		</form>
 	</dialog>

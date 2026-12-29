@@ -90,7 +90,7 @@ document.addEventListener("click", (event) => {
 			for (const text of dialog.querySelectorAll("[data-label]")) text.textContent = opener.dataset.label ?? "";
 			dialog.dataset.opener = opener.id;
 			dialog.showModal();
-			dialog.querySelector("[data-initial]")?.select();
+			dialog.querySelector("[data-initial]")?.select?.(); // a <select> has no text to mark
 		}
 		return;
 	}

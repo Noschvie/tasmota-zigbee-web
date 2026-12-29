@@ -49,7 +49,7 @@ func TestDimmerAndColorTemperature(t *testing.T) {
 
 func TestInvalidValuesAreNotSent(t *testing.T) {
 	f := start(t)
-	before := len(f.bridge.Commands())
+	before := f.sent("ZbSend")
 	for name, err := range map[string]error{
 		"dimmer":  f.Dimmer(lamp, 101),
 		"ct":      f.ColorTemperature(lamp, 0),
@@ -60,7 +60,7 @@ func TestInvalidValuesAreNotSent(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if d := f.device(lamp); d.Command.Kind != "" || len(f.bridge.Commands()) != before {
+	if d := f.device(lamp); d.Command.Kind != "" || f.sent("ZbSend") != before {
 		t.Errorf("device %+v, commands %v", d, f.bridge.Commands())
 	}
 }
@@ -129,6 +129,34 @@ func TestRefreshReadsTheDevice(t *testing.T) {
 	}
 	if got := f.run(t, silent, f.RefreshDevice(silent)); got.Error != "No answer from the device." {
 		t.Errorf("silent device: %+v", got)
+	}
+}
+
+// The type set by the user outlasts a probe that reports the color cluster.
+func TestSetLight(t *testing.T) {
+	on, level, ct := 1, 30, 300
+	const id = "0x0000000000000003"
+	f := startWith(t, nil, func(b *simbridge.Bridge, _ *Timeouts) {
+		b.Join(simbridge.Device{Short: "0x0003", IEEE: id, Name: "Converter", Power: &on, Dimmer: &level, CT: &ct,
+			Endpoints: []simbridge.Endpoint{{ID: 15, Input: []string{"0x0006", "0x0008", "0x0300"}}}})
+	})
+	f.eventually(t, "values", func() bool { return f.device(id).HasColorTemperature() })
+	if err := f.SetLight(id, 6); !errors.Is(err, ErrInvalid) {
+		t.Errorf("unknown type = %v", err)
+	}
+	if got := f.run(t, id, f.SetLight(id, 1)); got.Phase != state.Idle || f.sent("ZbLight 0x0003,1") != 1 {
+		t.Fatalf("set: %+v, %v", got, f.bridge.Commands())
+	}
+	for _, step := range []struct { // in this order: only the probe reports the clusters
+		name string
+		run  func(string) error
+	}{{"probe", f.Probe}, {"refresh", f.RefreshDevice}} {
+		if got := f.run(t, id, step.run(id)); got.Phase != state.Idle {
+			t.Errorf("%s: %+v", step.name, got)
+		}
+		if d := f.device(id); d.HasColorTemperature() || !d.Dimmable() || !d.HasInput(state.ClusterColor) {
+			t.Errorf("after %s: %+v", step.name, d)
+		}
 	}
 }
 

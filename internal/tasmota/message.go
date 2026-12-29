@@ -30,6 +30,9 @@ type Message struct {
 	Info []DeviceReport
 	// Received are attributes reported by devices (ZbReceived).
 	Received []DeviceReport
+	// Lights are the light types from the answer to ZbLight; Light is nil if
+	// the bridge has stored none.
+	Lights []DeviceReport
 	// Renamed is the answer to ZbName with the stored name.
 	Renamed *DeviceRef
 	// Announced is a device that joined or came back (ZbState).
@@ -122,7 +125,7 @@ var (
 	clusterID    = regexp.MustCompile(`^0x[0-9A-F]{4}$`)
 	// responseCommand is a cluster, a separator and a command.
 	responseCommand = regexp.MustCompile(`^([0-9A-F]{4})([_!])([0-9A-F]{2})$`)
-	lightConfig     = regexp.MustCompile(`^L[0-9A-F]{2}\.([0-5])$`)
+	lightConfig     = regexp.MustCompile(`^L(?:[0-9A-F]{2})?\.([0-5])$`)
 )
 
 // ValidIEEE reports whether s is an IEEE address as used for device ids.
@@ -175,6 +178,8 @@ func (t Topics) Parse(topic string, payload []byte) (Message, error) {
 		switch name {
 		case "ZbStatus1":
 			message.DeviceList = parseDeviceList(raw)
+		case "ZbLight":
+			message.Lights = parseLights(raw)
 		case "ZbInfo":
 			message.Info, _ = parseDevices(raw, false)
 		case "ZbReceived":
@@ -438,6 +443,25 @@ func parseLight(config []string) *int {
 		}
 	}
 	return light
+}
+
+// parseLights reads {"Desk":{"Device":"0xE1A7","Light":1,"Power":0,…}}. Only
+// the type counts, the values are the same as in ZbInfo.
+func parseLights(raw json.RawMessage) []DeviceReport {
+	var entries map[string]struct {
+		Device string
+		Light  json.RawMessage
+	}
+	if json.Unmarshal(raw, &entries) != nil {
+		return nil
+	}
+	var reports []DeviceReport
+	for key, entry := range entries {
+		if short := cmp.Or(normalize(entry.Device, shortAddress), normalize(key, shortAddress)); short != "" {
+			reports = append(reports, DeviceReport{ShortAddress: short, Light: parseNumber(entry.Light, MaxLight)})
+		}
+	}
+	return reports
 }
 
 // parsePower accepts 0 and 1 as well as false and true: Tasmota uses both.

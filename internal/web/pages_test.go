@@ -130,6 +130,22 @@ func TestLightTypeExcludesControls(t *testing.T) {
 	lacks(t, get(handler, path).Body.String(), path+"/dimmer")
 }
 
+func TestLampType(t *testing.T) {
+	handler, store, _, _ := setup(t, "")
+	const id = "0x0000000000000002"
+	path := "/devices/" + id
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: id, Endpoints: []int{1}})
+	lacks(t, get(handler, path).Body.String(), `id="light-type"`) // not known to be a lamp
+
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", Dimmer: ptr(30)})
+	contains(t, get(handler, path).Body.String(), `id="light-type"`, "Not set", "More controls can appear")
+
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", Light: ptr(0)})
+	body := get(handler, path).Body.String()
+	contains(t, body, `id="light-type"`, `data-value="0"`, "On/off only</dd>")
+	lacks(t, body, "More controls can appear", path+"/dimmer")
+}
+
 func TestActions(t *testing.T) {
 	handler, store, fake, _ := setup(t, "")
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Dimmer: ptr(100), CT: ptr(250)})
@@ -147,6 +163,8 @@ func TestActions(t *testing.T) {
 		"no number":     {lampPath + "/dimmer", "value", "x", nil, 400, "", "", "Invalid value."},
 		"ct":            {lampPath + "/color-temperature", "value", "300", nil, 202, lamp + " ct 300", "", `id="live"`},
 		"offline":       {lampPath + "/color-temperature", "value", "300", commands.ErrUnavailable, 503, lamp + " ct 300", "", "The bridge is not available."},
+		"lamp type":     {lampPath + "/light-type", "value", "1", nil, 202, lamp + " light 1", "", `id="live"`},
+		"no lamp type":  {lampPath + "/light-type", "value", "", nil, 400, "", "#light-type-error", "Invalid value."},
 		"rename":        {lampPath + "/name", "name", " Desk ", nil, 202, lamp + " name Desk", "", `id="live"`},
 		"invalid name":  {lampPath + "/name", "name", "a,b", invalid, 400, lamp + " name a,b", "#name-error", "The name must not contain a comma."},
 		"refresh":       {lampPath + "/refresh", "", "", nil, 202, lamp + " refresh", "", `id="live"`},

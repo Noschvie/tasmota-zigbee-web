@@ -93,6 +93,17 @@ func SetName(short, name string) Command {
 	return Command{Name: "ZbName", Payload: short + "," + name}
 }
 
+// MaxLight is the highest light type, see DeviceReport.Light.
+const MaxLight = 5
+
+// SetLight stores the light type of a device in the bridge.
+func SetLight(short string, light int) Command {
+	return Command{Name: "ZbLight", Payload: fmt.Sprintf("%s,%d", short, light)}
+}
+
+// Light asks for the stored light type; the bridge answers from its memory.
+func Light(short string) Command { return Command{Name: "ZbLight", Payload: short} }
+
 // Probe asks a device for its endpoints and clusters. With SetOption110 0
 // (the default) Tasmota also sets up bindings and reporting.
 func Probe(short string) Command { return Command{Name: "ZbProbe", Payload: short} }

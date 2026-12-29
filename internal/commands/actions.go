@@ -316,7 +316,36 @@ func (s *Service) Rename(id, name string) error {
 func (s *Service) RefreshDevice(id string) error {
 	return s.actionThen(id, state.Refresh, s.timeouts.Query, func(short string) request {
 		return request{command: tasmota.DeviceInfo(short), match: matchInfo(short)}
-	}, bridgeSilent, func() error { return s.readValues(context.Background(), id, false) })
+	}, bridgeSilent, func() error {
+		_ = s.readLight(context.Background(), id, false) // the type known so far stays
+		return s.readValues(context.Background(), id, false)
+	})
+}
+
+// SetLight stores in the bridge what kind of lamp a device is. It decides which
+// controls the device gets.
+func (s *Service) SetLight(id string, light int) error {
+	if light < 0 || light > tasmota.MaxLight {
+		return fmt.Errorf("%w: unknown lamp type", ErrInvalid)
+	}
+	return s.actionThen(id, state.Light, s.timeouts.Query, func(short string) request {
+		return request{command: tasmota.SetLight(short, light), match: func(m tasmota.Message) (bool, error) {
+			for _, report := range m.Lights {
+				if report.ShortAddress == short {
+					return true, nil
+				}
+			}
+			return m.Results["ZbLight"] == "Done", rejected(m, "ZbLight")
+		}}
+	}, bridgeSilent, func() error {
+		if err := s.readLight(context.Background(), id, false); err != nil && !errors.Is(err, ErrTimeout) {
+			return err
+		}
+		if d, _, ok := s.store.Device(id); !ok || d.Light == nil || *d.Light != light {
+			return errors.New("the bridge did not confirm the new lamp type")
+		}
+		return nil
+	})
 }
 
 // Probe asks a device for its endpoints and clusters. It succeeds when every

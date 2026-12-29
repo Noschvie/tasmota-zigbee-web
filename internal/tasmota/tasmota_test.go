@@ -64,6 +64,7 @@ func TestParseLight(t *testing.T) {
 	for config, want := range map[string]int{
 		`["O01","L01.2"]`:    2,
 		`["L0F.1"]`:          1,
+		`["L.1"]`:            1,
 		`["L01.0"]`:          0,
 		`["L01.1","L02.5"]`:  5,
 		`["O01"]`:            -1,
@@ -77,6 +78,18 @@ func TestParseLight(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s: light = %d, want %d", config, got, want)
+		}
+	}
+}
+
+func TestParseLights(t *testing.T) {
+	m := parse(t, "stat/bridge/RESULT", `{"ZbLight":{"Desk":{"Device":"0xE1A7","Light":2,"Power":0,"Dimmer":130}}}`)
+	if len(m.Lights) != 1 || m.Lights[0].ShortAddress != "0xE1A7" || m.Lights[0].Light == nil || *m.Lights[0].Light != 2 || m.Lights[0].Power != nil {
+		t.Errorf("lights = %+v", m.Lights)
+	}
+	for _, payload := range []string{`{"ZbLight":{"0xE1A7":{"Device":"0xE1A7"}}}`, `{"ZbLight":{"0xE1A7":{"Light":-1}}}`} {
+		if m := parse(t, "stat/bridge/RESULT", payload); len(m.Lights) != 1 || m.Lights[0].Light != nil {
+			t.Errorf("%s: %+v", payload, m.Lights)
 		}
 	}
 }
