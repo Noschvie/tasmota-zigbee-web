@@ -30,7 +30,9 @@ type Bridge struct {
 	Name string // the Tasmota topic
 	// DeviceName is the DeviceName setting of the bridge; empty if it has none
 	// or has not reported it yet.
-	DeviceName      string
+	DeviceName string
+	// Network is empty until the bridge has reported it.
+	Network         tasmota.Network
 	BrokerConnected bool
 	// BrokerError is why the broker is not connected or not subscribed.
 	BrokerError string
@@ -278,7 +280,7 @@ func (s *Store) UpdateBridge(change func(*Bridge)) {
 
 func equal(a, b Bridge) bool {
 	options := slices.Equal(a.Options, b.Options)
-	return options && a.Name == b.Name && a.DeviceName == b.DeviceName && a.BrokerConnected == b.BrokerConnected && a.BrokerError == b.BrokerError &&
+	return options && a.Name == b.Name && a.DeviceName == b.DeviceName && a.Network == b.Network && a.BrokerConnected == b.BrokerConnected && a.BrokerError == b.BrokerError &&
 		a.Presence == b.Presence && a.Ready == b.Ready && a.Problem == b.Problem
 }
 

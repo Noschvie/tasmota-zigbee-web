@@ -307,6 +307,7 @@ func TestEvents(t *testing.T) {
 		}
 	}
 	expect("bridge", "online")
+	expect("bridge-line", "bridge")
 	expect("snapshot", lamp)
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Power: ptr(false)})
 	expect("device", `value="off" aria-pressed="true"`)
@@ -314,6 +315,7 @@ func TestEvents(t *testing.T) {
 	expect("device-removed", "device-"+lamp)
 	store.UpdateBridge(func(b *state.Bridge) { b.Presence = state.Offline })
 	expect("bridge", "offline")
+	expect("bridge-line", "bridge")
 	expect("snapshot", "bridge is offline")
 	hub.Close()
 	expect("", "")

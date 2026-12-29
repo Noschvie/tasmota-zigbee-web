@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,6 +27,8 @@ type Message struct {
 	Results map[string]string
 	// DeviceList is the answer to ZbStatus1; nil if the message is none.
 	DeviceList []DeviceRef
+	// Network is the answer to Status 5; nil if the message is none.
+	Network *Network
 	// Info are devices from ZbInfo.
 	Info []DeviceReport
 	// Received are attributes reported by devices (ZbReceived).
@@ -48,6 +51,15 @@ type Message struct {
 	Response *Response
 	// PermitJoin says whether new devices can join now (ZbState).
 	PermitJoin *bool
+}
+
+// Network is where the bridge can be reached.
+type Network struct {
+	Hostname string
+	// IPAddress is an IPv4 address; empty if the bridge has none.
+	IPAddress string
+	// WebServer is false if the web interface of Tasmota is switched off.
+	WebServer bool
 }
 
 // Response is what a device says about a message it got (ZbResponse).
@@ -178,6 +190,8 @@ func (t Topics) Parse(topic string, payload []byte) (Message, error) {
 		switch name {
 		case "ZbStatus1":
 			message.DeviceList = parseDeviceList(raw)
+		case "StatusNET":
+			message.Network = parseNetwork(raw)
 		case "ZbLight":
 			message.Lights = parseLights(raw)
 		case "ZbInfo":
@@ -197,6 +211,28 @@ func (t Topics) Parse(topic string, payload []byte) (Message, error) {
 		}
 	}
 	return message, nil
+}
+
+// parseNetwork reads StatusNET. A bridge on a cable has the address 0.0.0.0
+// there, and the real one in the part "Ethernet".
+func parseNetwork(raw json.RawMessage) *Network {
+	type place struct{ Hostname, IPAddress string }
+	var status struct {
+		place
+		Webserver *int
+		Ethernet  place
+	}
+	if json.Unmarshal(raw, &status) != nil {
+		return nil
+	}
+	network := &Network{Hostname: status.Hostname, WebServer: status.Webserver == nil || *status.Webserver != 0}
+	for _, p := range []place{status.place, status.Ethernet} {
+		if ip, err := netip.ParseAddr(p.IPAddress); err == nil && ip.Is4() && !ip.IsUnspecified() {
+			network.Hostname, network.IPAddress = cmp.Or(p.Hostname, network.Hostname), ip.String()
+			break
+		}
+	}
+	return network
 }
 
 // parseState reads ZbState: pairing, joining devices and the answers to ZbProbe.

@@ -33,7 +33,11 @@ type NavItem struct {
 // BridgeView is the state of broker and bridge in words.
 type BridgeView struct {
 	// Name is the device name of the bridge, or its topic without one.
-	Name                         string
+	Name string
+	// Hostname and IPAddress are empty while unknown.
+	Hostname, IPAddress string
+	// WebUI is the address of the Tasmota web interface; empty if there is none.
+	WebUI                        string
 	BrokerIndicator, BrokerLabel string
 	BridgeIndicator, BridgeLabel string
 	// NoticeTitle and NoticeText say why devices cannot be switched; empty if they can.
@@ -43,6 +47,10 @@ type BridgeView struct {
 
 func newBridgeView(b state.Bridge) BridgeView {
 	view := BridgeView{Name: cmp.Or(b.DeviceName, b.Name), BrokerLabel: "connected", BridgeIndicator: "muted", BridgeLabel: "unknown"}
+	view.Hostname, view.IPAddress = b.Network.Hostname, b.Network.IPAddress
+	if b.Network.IPAddress != "" && b.Network.WebServer {
+		view.WebUI = "http://" + b.Network.IPAddress + "/"
+	}
 	switch {
 	case !b.BrokerConnected && b.BrokerError == "":
 		view.BrokerIndicator, view.BrokerLabel = "muted", "connecting"

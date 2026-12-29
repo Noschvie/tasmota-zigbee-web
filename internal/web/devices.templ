@@ -8,11 +8,27 @@ templ DevicesPage(meta PageMeta, view DevicesView) {
 		<div class="page-heading">
 			<div>
 				<h1>Devices</h1>
-				<p class="subtitle">Zigbee devices of the bridge <span data-bridge-name>{ view.Bridge.Name }</span>.</p>
+				@bridgeLine(view.Bridge)
 			</div>
 		</div>
 		@devicesLive(view)
 	}
+}
+
+// bridgeLine names the bridge and links to its own web interface (event
+// "bridge-line").
+templ bridgeLine(bridge BridgeView) {
+	<p class="subtitle bridge-line" id="bridge-line">
+		<span>Zigbee devices of the bridge <span class="bridge-name">{ bridge.Name }</span></span>
+		if bridge.Hostname != "" {
+			<span class="bridge-host">{ bridge.Hostname }</span>
+		}
+		if bridge.WebUI != "" {
+			<a class="bridge-ip" id="bridge-ip" href={ templ.SafeURL(bridge.WebUI) } target="_blank" rel="noopener noreferrer" title="Open the Tasmota web interface in a new tab">{ bridge.IPAddress }<span aria-hidden="true">↗</span><span class="sr-only">(Tasmota web interface, opens in a new tab)</span></a>
+		} else if bridge.IPAddress != "" {
+			<span class="bridge-host">{ bridge.IPAddress }</span>
+		}
+	</p>
 }
 
 // devicesLive is everything on the page that depends on the state (event
