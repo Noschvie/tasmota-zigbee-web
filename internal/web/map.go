@@ -71,10 +71,7 @@ type MapRow struct {
 func (r MapRow) Span() string { return strconv.Itoa(max(1, len(r.Neighbors))) }
 
 // MapNeighbor is a neighbor of a device with the signal in both directions.
-type MapNeighbor struct {
-	Label, To, From string
-	Class           string
-}
+type MapNeighbor struct{ Label, To, From string }
 
 // Sizes in the drawing. A box is high enough to be touched.
 const (
@@ -381,8 +378,7 @@ func mapRows(nodes []*meshNode) []MapRow {
 		})
 		for _, link := range links {
 			to, from := link.heard(n)
-			row.Neighbors = append(row.Neighbors, MapNeighbor{Label: link.other(n).label, To: signalText(to), From: signalText(from),
-				Class: signalClass(link.quality())})
+			row.Neighbors = append(row.Neighbors, MapNeighbor{Label: link.other(n).label, To: signalText(to), From: signalText(from)})
 		}
 		rows = append(rows, row)
 	}
