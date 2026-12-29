@@ -74,11 +74,12 @@ stores the type (`ZbLight`) and also uses it for its Hue and Alexa emulation.
 
 ### Attributes
 
-The page of a device lists all values it has reported. "Read" asks for one attribute; the list offers those that fit the
-clusters, others can be entered by number. If a device does not have the attribute, or sleeps, there is no answer. "Write"
-sends the value, then reads the attribute again: only the reported value counts. Numbers are entered in the unit in
-which they are reported, those of attributes without a name as raw values. The cluster Green Power (`0x0021`) is not
-available, because it contains security keys.
+The page of a device lists all values it has reported. The sections "Attributes" and "Endpoints and clusters" are
+closed at first; the browser remembers which ones you open. "Read" asks for one attribute; the list offers those that
+fit the clusters, others can be entered by number. If a device does not have the attribute, or sleeps, there is no
+answer. "Write" sends the value, then reads the attribute again: only the reported value counts. Numbers are entered
+in the unit in which they are reported, those of attributes without a name as raw values. The cluster Green Power
+(`0x0021`) is not available, because it contains security keys.
 
 ### Groups and scenes
 

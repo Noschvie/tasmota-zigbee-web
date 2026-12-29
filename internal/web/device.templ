@@ -30,16 +30,24 @@ templ DevicePage(meta PageMeta, view DetailView) {
 // deviceLive is the whole content of the page except the dialogs.
 templ deviceLive(view DetailView) {
 	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken } data-title={ view.Title() }>
-		<nav class="crumbs" aria-label="Breadcrumb">
-			<a id="crumb-devices" href={ appURL(ctx, "/") }>Devices</a>
-			<span class="crumb-separator" aria-hidden="true">/</span>
-			<span aria-current="page">{ view.Title() }</span>
-		</nav>
-		<div class="page-heading">
+		// Stays in place while the page scrolls (app.css).
+		<div class="page-heading device-heading">
 			<div>
-				<h1>{ view.Title() }</h1>
-				if view.Device.Model != "" {
-					<p class="subtitle">{ view.Device.Model }</p>
+				<div class="device-title">
+					<nav class="crumbs" aria-label="Breadcrumb">
+						<a id="crumb-devices" href={ appURL(ctx, "/") }>Devices</a>
+						<span class="crumb-separator" aria-hidden="true">/</span>
+					</nav>
+					<h1>{ view.Title() }</h1>
+				</div>
+				if view.Known {
+					<ul class="device-facts" aria-label="Status">
+						<li class="device-state"><span class={ "status-indicator", view.Device.StatusIndicator } aria-hidden="true"></span>{ view.Device.StatusLabel }</li>
+						if view.Device.Model != "" {
+							<li>{ view.Device.Model }</li>
+						}
+						<li>Signal { view.Device.Signal }</li>
+					</ul>
 				}
 			</div>
 			if view.Known {
@@ -85,13 +93,17 @@ templ deviceLive(view DetailView) {
 						}
 					</div>
 				</section>
-				<section class="panel" aria-label="Details">
-					<h2>Details</h2>
+				<section class="panel device-details" aria-label="Details">
+					<div class="panel-heading">
+						<h2>Details</h2>
+						<div class="heading-actions">
+							if view.Light != nil {
+								<button class="button secondary" type="button" id="light-type" data-dialog="light-type-dialog" data-value={ view.Light.Value } disabled?={ view.Device.Locked }>Lamp type</button>
+							}
+							<button class="button secondary" type="button" id="remove" data-dialog="remove-dialog" disabled?={ view.Device.Locked }>Remove device</button>
+						</div>
+					</div>
 					<dl class="field-list">
-						<dt>Status</dt>
-						<dd class="text-value"><span class="device-state"><span class={ "status-indicator", view.Device.StatusIndicator } aria-hidden="true"></span>{ view.Device.StatusLabel }</span></dd>
-						<dt>Signal</dt>
-						<dd class="text-value">{ view.Device.Signal }</dd>
 						<dt>IEEE address</dt>
 						<dd>{ view.Device.IEEEAddress }</dd>
 						<dt>Short address</dt>
@@ -109,12 +121,6 @@ templ deviceLive(view DetailView) {
 							</dd>
 						}
 					</dl>
-					<div class="panel-actions">
-						if view.Light != nil {
-							<button class="button secondary" type="button" id="light-type" data-dialog="light-type-dialog" data-value={ view.Light.Value } disabled?={ view.Device.Locked }>Lamp type</button>
-						}
-						<button class="button secondary" type="button" id="remove" data-dialog="remove-dialog" disabled?={ view.Device.Locked }>Remove device</button>
-					</div>
 					<div class="state-line">
 						@controlState(view.Device.CommandView, state.Remove, true)
 						@controlState(view.Device.CommandView, state.Light, true)
@@ -194,9 +200,9 @@ templ readingsPanel(readings []ReadingView) {
 }
 
 templ attributesPanel(view DetailView) {
-	<section class="panel table-panel" aria-label="Attributes">
+	<section class="panel table-panel" aria-label="Attributes" data-section="attributes">
 		<div class="panel-heading">
-			<h2>Attributes</h2>
+			@sectionToggle("attributes", "Attributes")
 			<div class="heading-actions">
 				@controlState(view.Device.CommandView, state.ReadAttribute, true)
 				@controlState(view.Device.CommandView, state.WriteAttribute, true)
@@ -204,33 +210,46 @@ templ attributesPanel(view DetailView) {
 				@attributeButton(view.Device, state.WriteAttribute, "write", "Write")
 			</div>
 		</div>
-		if len(view.Values) == 0 {
-			<p class="empty-hint">No values reported yet.</p>
-		} else {
-			<div class="table-scroll">
-				<table class="device-table attribute-table">
-					<thead>
-						<tr>
-							<th>ATTRIBUTE</th>
-							<th>VALUE</th>
-							<th class="col-endpoint">ENDPOINT</th>
-							<th>REPORTED</th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, value := range view.Values {
+		<div class="section-body" id="attributes-body">
+			if len(view.Values) == 0 {
+				<p class="empty-hint">No values reported yet.</p>
+			} else {
+				<div class="table-scroll">
+					<table class="device-table attribute-table">
+						<thead>
 							<tr>
-								<td>{ value.Name }</td>
-								<td class="attribute-value">{ value.Text }</td>
-								<td class="col-endpoint num">{ value.Endpoint }</td>
-								<td>{ value.At }</td>
+								<th>ATTRIBUTE</th>
+								<th>VALUE</th>
+								<th class="col-endpoint">ENDPOINT</th>
+								<th>REPORTED</th>
 							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		}
+						</thead>
+						<tbody>
+							for _, value := range view.Values {
+								<tr>
+									<td>{ value.Name }</td>
+									<td class="attribute-value">{ value.Text }</td>
+									<td class="col-endpoint num">{ value.Endpoint }</td>
+									<td>{ value.At }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
 	</section>
+}
+
+// sectionToggle is the heading of a section that can be closed. Which sections
+// are open is kept in the browser (theme.js), so a live update cannot change it.
+templ sectionToggle(key, title string) {
+	<h2>
+		<button class="section-toggle" type="button" id={ key + "-toggle" } data-toggle={ key } aria-expanded="false" aria-controls={ key + "-body" }>
+			<span class="section-caret" aria-hidden="true"></span>
+			{ title }
+		</button>
+	</h2>
 }
 
 // attributeButton opens a dialog and loads its fields. Those of the last time
@@ -250,52 +269,54 @@ templ attributeButton(device DeviceView, kind state.CommandKind, action, label s
 }
 
 templ endpointsPanel(view DetailView) {
-	<section class="panel table-panel" aria-label="Endpoints and clusters">
+	<section class="panel table-panel" aria-label="Endpoints and clusters" data-section="endpoints">
 		<div class="panel-heading">
-			<h2>Endpoints and clusters</h2>
+			@sectionToggle("endpoints", "Endpoints and clusters")
 			<div class="heading-actions">
 				@controlState(view.Device.CommandView, state.Probe, true)
 				<button class="button secondary" type="button" id="probe" data-dialog="probe-dialog" disabled?={ view.Device.Locked }>Probe</button>
 			</div>
 		</div>
-		if len(view.Endpoints) == 0 {
-			<p class="empty-hint">No endpoints known yet. A probe asks the device for them.</p>
-		} else {
-			<div class="table-scroll">
-				<table class="device-table endpoint-table">
-					<thead>
-						<tr>
-							<th>ENDPOINT</th>
-							<th>INPUT CLUSTERS</th>
-							<th>OUTPUT CLUSTERS</th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, endpoint := range view.Endpoints {
+		<div class="section-body" id="endpoints-body">
+			if len(view.Endpoints) == 0 {
+				<p class="empty-hint">No endpoints known yet. A probe asks the device for them.</p>
+			} else {
+				<div class="table-scroll">
+					<table class="device-table endpoint-table">
+						<thead>
 							<tr>
-								<td>
-									<span class="device-name">{ endpoint.Number }</span>
-									<span class="cell-sub">{ endpoint.Hex }</span>
-									if endpoint.Note != "" {
-										<span class="cell-sub">{ endpoint.Note }</span>
-									}
-								</td>
-								if endpoint.Known {
-									<td>
-										@clusterList(endpoint.Input)
-									</td>
-									<td>
-										@clusterList(endpoint.Output)
-									</td>
-								} else {
-									<td colspan="2"><span class="command-state">Clusters unknown</span></td>
-								}
+								<th>ENDPOINT</th>
+								<th>INPUT CLUSTERS</th>
+								<th>OUTPUT CLUSTERS</th>
 							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		}
+						</thead>
+						<tbody>
+							for _, endpoint := range view.Endpoints {
+								<tr>
+									<td>
+										<span class="device-name">{ endpoint.Number }</span>
+										<span class="cell-sub">{ endpoint.Hex }</span>
+										if endpoint.Note != "" {
+											<span class="cell-sub">{ endpoint.Note }</span>
+										}
+									</td>
+									if endpoint.Known {
+										<td>
+											@clusterList(endpoint.Input)
+										</td>
+										<td>
+											@clusterList(endpoint.Output)
+										</td>
+									} else {
+										<td colspan="2"><span class="command-state">Clusters unknown</span></td>
+									}
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
 	</section>
 }
 

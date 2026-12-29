@@ -16,6 +16,12 @@
 		choice = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 	}
 	document.documentElement.dataset.theme = choice;
+	// The sections that were left open on the page of a device (app.js).
+	try {
+		document.documentElement.dataset.open = localStorage.getItem("tasmota-zigbee-open") ?? "";
+	} catch {
+		// storage unavailable: all are closed
+	}
 	// Scripts run: the phone header with its drawer replaces the page row (S-6a).
 	document.documentElement.classList.add("js");
 })();

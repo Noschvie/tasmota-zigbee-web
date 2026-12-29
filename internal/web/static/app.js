@@ -101,6 +101,33 @@ document.addEventListener("click", (event) => {
 	if (target instanceof HTMLDialogElement && target.open) target.close(); // the backdrop
 });
 
+// Sections that can be closed: the open ones are listed in data-open of the
+// root element, where app.css finds them, and in localStorage for the next page.
+const showSections = () => {
+	const open = (document.documentElement.dataset.open ?? "").split(" ");
+	for (const toggle of document.querySelectorAll("[data-toggle]")) {
+		toggle.setAttribute("aria-expanded", String(open.includes(toggle.dataset.toggle)));
+	}
+};
+const setSection = (key, opened) => {
+	const root = document.documentElement;
+	const open = new Set((root.dataset.open ?? "").split(" ").filter(Boolean));
+	if (opened) open.add(key);
+	else open.delete(key);
+	root.dataset.open = [...open].join(" ");
+	try {
+		localStorage.setItem("tasmota-zigbee-open", root.dataset.open);
+	} catch {
+		// storage unavailable: the choice lasts for this page only
+	}
+	showSections();
+};
+showSections();
+document.addEventListener("click", (event) => {
+	const toggle = event.target instanceof Element && event.target.closest("[data-toggle]");
+	if (toggle) setSection(toggle.dataset.toggle, toggle.getAttribute("aria-expanded") !== "true");
+});
+
 // Live data: one EventSource per page. The server sends finished HTML:
 //   snapshot        the live region of the page (id "live"), first after every
 //                   connection and then whenever it has changed
@@ -160,6 +187,7 @@ document.addEventListener("click", (event) => {
 			const heading = document.querySelector(".ph-title");
 			if (heading) heading.textContent = title;
 		}
+		showSections();
 		countDown();
 		restoreFocus();
 	};
@@ -250,6 +278,9 @@ document.addEventListener("click", (event) => {
 		if (dialog && event.detail.successful) {
 			used = dialog.dataset.opener ?? "";
 			dialog.close();
+			// The result of a command appears in its section.
+			const section = document.getElementById(used)?.closest("[data-section]");
+			if (section) setSection(section.dataset.section, true);
 		}
 		release();
 		applied();
