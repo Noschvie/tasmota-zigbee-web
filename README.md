@@ -7,6 +7,9 @@ Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and se
 groups with scenes, a map of the network, KNX group addresses and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
 can also remove devices.
 
+Most functions have only been tested with a simulated bridge so far. The [roadmap](ROADMAP.md) shows what is
+confirmed with real hardware, what comes next and what is on hold.
+
 | Page | Content |
 |---|---|
 | Devices | Name of the bridge (its `DeviceName`, otherwise the topic), its host name and IP address with a link to the Tasmota web interface, all devices with their state, power switch or readings |
