@@ -1,0 +1,710 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package knx
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
+	"github.com/noschvie/tasmota-zigbee-web/internal/config"
+	"github.com/noschvie/tasmota-zigbee-web/internal/live"
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
+)
+
+// Data types of the group addresses.
+const (
+	dptSwitch     = "1.001"
+	dptBrightness = "5.001"
+)
+
+// Commands are the actions a telegram can start.
+type Commands interface {
+	Power(id string, power tasmota.Power) error
+	Dimmer(id string, percent int) error
+}
+
+// Dependencies of the module.
+type Dependencies struct {
+	State    *state.Store
+	Commands Commands
+	Live     *live.Hub
+	// Links are the known links, Save stores them after a change.
+	Links  Links
+	Save   func(Links) error
+	Logger *slog.Logger
+}
+
+// timing are durations that tests shorten.
+type timing struct {
+	retryMin, retryMax time.Duration // between attempts to connect or to send a status
+	resync             time.Duration // until addresses without a telegram are tried again
+	// maxAge is the age of a telegram from which on it is not carried out any
+	// more, maxWait how long it waits for another command of the device.
+	maxAge, maxWait time.Duration
+}
+
+// Module links devices with group addresses. Create it with New.
+type Module struct {
+	Dependencies
+	client *client
+	timing timing
+
+	telegrams chan struct{} // a telegram has to be carried out
+	relinked  chan struct{} // links have changed
+	outdated  chan struct{} // a status may have to be sent
+
+	saving sync.Mutex // held while links are changed
+
+	mu        sync.Mutex
+	links     Links
+	addresses map[string]*address // of all links
+	pending   map[string]request  // by device
+	dropped   map[string]string   // why the last telegram of a device was not carried out
+	sent      map[string]string   // the last status by address
+	status    Status
+}
+
+// address is what is known about a group address.
+type address struct {
+	point    datapoint // without ID until the gateway was asked
+	followed bool
+	problem  string
+	value    string // last telegram or status
+	at       time.Time
+	stamp    string // time stamp of the last telegram, from the gateway
+}
+
+// request is what a telegram asks for. Only the last one of a device counts.
+type request struct {
+	on      bool
+	percent int // 0: only switch
+	since   time.Time
+}
+
+// Status is the state of the connection to the gateway.
+type Status struct {
+	Connected                bool
+	Problem                  string
+	LastTelegram, LastStatus time.Time // zero if never
+	Linked                   int       // number of devices
+}
+
+// AddressStatus describes a group address of a link.
+type AddressStatus struct {
+	Address string
+	Title   string // from the ETS project
+	Problem string
+	// Waiting is true for an address whose telegrams cannot be followed yet,
+	// because the gateway has not seen any.
+	Waiting bool
+	Value   string // last telegram or status, "" if none
+	At      time.Time
+}
+
+// LinkStatus is the link of a device with the state of its addresses.
+type LinkStatus struct {
+	Link                                                                   Link
+	SwitchState, SwitchStatusState, BrightnessState, BrightnessStatusState AddressStatus
+	// Dropped says why the last telegram was not carried out.
+	Dropped string
+}
+
+// New returns the module. It works while Run is running.
+func New(cfg config.KNXConfig, deps Dependencies) *Module {
+	m := &Module{Dependencies: deps, client: newClient(cfg), links: maps.Clone(deps.Links),
+		timing: timing{retryMin: 2 * time.Second, retryMax: time.Minute, resync: 30 * time.Second,
+			maxAge: time.Minute, maxWait: 10 * time.Second},
+		telegrams: make(chan struct{}, 1), relinked: make(chan struct{}, 1), outdated: make(chan struct{}, 1),
+		addresses: map[string]*address{}, pending: map[string]request{}, dropped: map[string]string{}, sent: map[string]string{},
+		status: Status{Problem: "Connecting…"}}
+	if m.links == nil {
+		m.links = Links{}
+	}
+	m.collectAddresses()
+	return m
+}
+
+// collectAddresses updates addresses after a change of links; mu is held or
+// not needed yet.
+func (m *Module) collectAddresses() {
+	used := map[string]*address{}
+	for _, link := range m.links {
+		for _, a := range link.all() {
+			used[a] = cmp.Or(m.addresses[a], used[a], &address{})
+		}
+	}
+	m.addresses = used
+}
+
+// Status returns the state of the connection.
+func (m *Module) Status() Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	status := m.status
+	status.Linked = len(m.links)
+	return status
+}
+
+// Link returns the link of a device.
+func (m *Module) Link(id string) LinkStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	link := m.links[id]
+	describe := func(name string, command bool) AddressStatus {
+		a := m.addresses[name]
+		if a == nil {
+			return AddressStatus{Address: name}
+		}
+		return AddressStatus{Address: name, Title: a.point.Attributes.Title, Problem: a.problem, Value: a.value, At: a.at,
+			Waiting: command && m.status.Connected && a.problem == "" && a.point.ID != "" && !a.followed}
+	}
+	return LinkStatus{Link: link, Dropped: m.dropped[id],
+		SwitchState: describe(link.Switch, true), SwitchStatusState: describe(link.SwitchStatus, false),
+		BrightnessState: describe(link.Brightness, true), BrightnessStatusState: describe(link.BrightnessStatus, false)}
+}
+
+// SetLink changes the link of a device and stores it; an empty one removes it.
+func (m *Module) SetLink(id string, link Link) error {
+	link, err := link.normalize()
+	if err != nil {
+		return fmt.Errorf("%w: %w", commands.ErrInvalid, err)
+	}
+	if _, _, ok := m.State.Device(id); !ok && link != (Link{}) {
+		return commands.ErrUnknownDevice
+	}
+	m.saving.Lock()
+	defer m.saving.Unlock()
+	m.mu.Lock()
+	links := maps.Clone(m.links)
+	m.mu.Unlock()
+	for {
+		a, other := links.conflict(id, link)
+		if a == "" {
+			break
+		}
+		device, bridge, known := m.State.Device(other)
+		if !known && bridge.Ready { // the device was removed elsewhere
+			delete(links, other)
+			continue
+		}
+		return fmt.Errorf("%w: %s is already used by %s; an address for a status can have only one device", commands.ErrInvalid, a, cmp.Or(device.Name, other))
+	}
+	if link == (Link{}) {
+		delete(links, id)
+	} else {
+		links[id] = link
+	}
+	if err := m.Save(links); err != nil {
+		return fmt.Errorf("the group addresses could not be saved: %w", err)
+	}
+	m.mu.Lock()
+	m.links = links
+	m.collectAddresses()
+	for _, a := range link.status() { // send it again
+		delete(m.sent, a)
+	}
+	delete(m.pending, id)
+	delete(m.dropped, id)
+	m.mu.Unlock()
+	signal(m.relinked)
+	signal(m.outdated)
+	m.changed(id)
+	return nil
+}
+
+func signal(wake chan<- struct{}) {
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
+// changed tells the open pages of devices that something is new.
+func (m *Module) changed(ids ...string) {
+	if len(ids) > 0 {
+		m.Live.Publish(state.Change{Devices: ids})
+	}
+}
+
+// linkedTo returns the devices with an address; mu is held.
+func (m *Module) linkedTo(address string) []string {
+	var ids []string
+	for id, link := range m.links {
+		if slices.Contains(link.all(), address) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// Run works until ctx ends.
+func (m *Module) Run(ctx context.Context) error {
+	changes, err := m.Live.Subscribe()
+	if err != nil {
+		return err
+	}
+	defer changes.Unsubscribe()
+	var background sync.WaitGroup
+	defer background.Wait()
+	background.Go(func() { m.listen(ctx) })
+	background.Go(func() { m.sendStatus(ctx) })
+
+	wake := changes.Wake
+	expiry := time.NewTicker(time.Second)
+	defer expiry.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case _, open := <-wake:
+			if !open {
+				wake = nil // shutting down
+				continue
+			}
+			for _, id := range changes.Take().Removed {
+				if m.Link(id).Link == (Link{}) {
+					continue
+				}
+				if err := m.SetLink(id, Link{}); err != nil {
+					m.Logger.Error("the group addresses of a removed device are still stored", "device", id, "error", err.Error())
+				}
+			}
+			signal(m.outdated)
+		case <-m.telegrams:
+		case <-expiry.C:
+		}
+		m.carryOut()
+	}
+}
+
+// listen keeps the connection to the gateway. The gateway closes it when its
+// token expires, so a new one is opened before; telegrams in between would be
+// lost otherwise.
+func (m *Module) listen(ctx context.Context) {
+	var current *session
+	defer func() {
+		if current != nil {
+			current.close()
+		}
+	}()
+	delay := m.timing.retryMin
+	for ctx.Err() == nil {
+		next, err := m.open(ctx)
+		until := time.Now().Add(delay)
+		if err == nil {
+			if current != nil {
+				current.close()
+			}
+			current, delay = next, m.timing.retryMin
+			life := time.Until(next.expires)
+			until = time.Now().Add(life - min(life/4, time.Minute))
+			m.setConnected(true, "")
+		} else {
+			delay = min(2*delay, m.timing.retryMax)
+			if ctx.Err() == nil {
+				m.Logger.Warn("no connection to the KNX gateway", "error", err.Error())
+			}
+			if current == nil {
+				m.setConnected(false, sentence(err))
+			}
+		}
+		if err := m.hold(ctx, current, until); err != nil && ctx.Err() == nil {
+			m.Logger.Warn("connection to the KNX gateway lost", "error", err.Error())
+			m.setConnected(false, sentence(err))
+			current.close()
+			current = nil
+			_ = m.hold(ctx, nil, time.Now().Add(m.timing.retryMin))
+		}
+	}
+}
+
+func (m *Module) open(ctx context.Context) (*session, error) {
+	s, err := m.client.connect(ctx, m.received)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.follow(ctx, s, true); err != nil {
+		s.close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// hold follows new addresses until a point in time. It returns an error if
+// the connection ends before; without a connection it only waits.
+func (m *Module) hold(ctx context.Context, s *session, until time.Time) error {
+	timer := time.NewTimer(time.Until(until))
+	defer timer.Stop()
+	resync := time.NewTicker(m.timing.resync)
+	defer resync.Stop()
+	var done <-chan struct{}
+	if s != nil {
+		done = s.done
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-timer.C:
+			return nil
+		case <-done:
+			return s.err
+		case <-m.relinked:
+		case <-resync.C:
+		}
+		if s != nil {
+			if err := m.follow(ctx, s, false); err != nil && ctx.Err() == nil {
+				m.Logger.Warn("group addresses could not be followed", "error", err.Error())
+			}
+		}
+	}
+}
+
+// follow asks the gateway for unknown addresses and subscribes to those that
+// carry commands. all asks for all addresses again: the ETS project in the
+// gateway may have changed.
+func (m *Module) follow(ctx context.Context, s *session, all bool) error {
+	m.mu.Lock()
+	names := slices.Sorted(maps.Keys(m.addresses))
+	m.mu.Unlock()
+	for _, name := range names {
+		if _, err := m.point(ctx, name, all); err != nil && !errors.Is(err, errNoAddress) {
+			return err
+		}
+	}
+
+	m.mu.Lock()
+	missing := map[string]string{} // addresses by datapoint
+	for _, link := range m.links {
+		for _, name := range link.commands() {
+			if id := m.addresses[name].point.ID; id != "" && !s.followed[id] {
+				missing[id] = name
+			}
+		}
+	}
+	m.mu.Unlock()
+	if len(missing) > 0 {
+		if err := s.subscribe(ctx, slices.Sorted(maps.Keys(missing))); err != nil {
+			return err
+		}
+	}
+	var changed []string
+	m.mu.Lock()
+	for name, a := range m.addresses {
+		if followed := s.followed[a.point.ID]; followed != a.followed {
+			a.followed = followed
+			changed = append(changed, m.linkedTo(name)...)
+		}
+	}
+	m.mu.Unlock()
+	m.changed(changed...)
+	return nil
+}
+
+// point returns the datapoint of an address, from the gateway if it is not
+// known yet or again is true.
+func (m *Module) point(ctx context.Context, name string, again bool) (datapoint, error) {
+	m.mu.Lock()
+	a := m.addresses[name]
+	if a == nil { // unlinked meanwhile
+		m.mu.Unlock()
+		return datapoint{}, errNoAddress
+	}
+	known := a.point
+	m.mu.Unlock()
+	if known.ID != "" && !again {
+		return known, nil
+	}
+	point, err := m.client.lookup(ctx, name)
+	if err != nil && !errors.Is(err, errNoAddress) {
+		return datapoint{}, err
+	}
+	problem := ""
+	if err != nil {
+		problem = sentence(err)
+	}
+	m.mu.Lock()
+	if m.addresses[name] == nil {
+		m.mu.Unlock()
+		return datapoint{}, errNoAddress
+	}
+	a = m.addresses[name]
+	if problem == "" {
+		problem = m.wrongType(name, point.Meta.DPT)
+	}
+	changed := a.point != point || a.problem != problem
+	a.point, a.problem = point, problem
+	ids := m.linkedTo(name)
+	m.mu.Unlock()
+	if changed {
+		m.changed(ids...)
+	}
+	return point, err
+}
+
+var dptRe = regexp.MustCompile(`^(?:DPS?T-)?(\d+)(?:[.-](\d+))?$`)
+
+// wrongType checks the data type of the ETS project; mu is held. Types can
+// also have names, about which nothing is said.
+func (m *Module) wrongType(name, dpt string) string {
+	match := dptRe.FindStringSubmatch(dpt)
+	if match == nil {
+		return ""
+	}
+	number, _ := strconv.Atoi(match[1])
+	sub, _ := strconv.Atoi(match[2])
+	for _, link := range m.links {
+		if (name == link.Switch || name == link.SwitchStatus) && number != 1 {
+			return fmt.Sprintf("The data type is %s, but switching needs %s.", dpt, dptSwitch)
+		}
+		if (name == link.Brightness || name == link.BrightnessStatus) && (number != 5 || sub > 1) {
+			return fmt.Sprintf("The data type is %s, but the brightness needs %s.", dpt, dptBrightness)
+		}
+	}
+	return ""
+}
+
+func (m *Module) setConnected(connected bool, problem string) {
+	m.mu.Lock()
+	changed := m.status.Connected != connected || m.status.Problem != problem
+	reconnected := connected && !m.status.Connected
+	m.status.Connected, m.status.Problem = connected, problem
+	ids := slices.Collect(maps.Keys(m.links))
+	m.mu.Unlock()
+	if reconnected {
+		m.Logger.Info("connected to the KNX gateway", "devices", len(ids))
+		signal(m.outdated)
+	}
+	if changed {
+		m.changed(ids...)
+	}
+}
+
+// received takes a telegram from the gateway. Only telegrams from the bus
+// arrive here; the gateway does not repeat values that were written through
+// it, and it does not send the last value after a subscription.
+func (m *Module) received(t telegram) {
+	m.mu.Lock()
+	a := m.addresses[t.address]
+	if a == nil || t.stamp != "" && t.stamp == a.stamp { // unlinked, or twice while the connection is renewed
+		m.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	a.stamp = t.stamp
+	if at, err := time.Parse(time.RFC3339, t.stamp); err == nil && now.Sub(at) > m.timing.maxAge {
+		// The gateway also reports telegrams that it imports from a log.
+		m.mu.Unlock()
+		m.Logger.Warn("old KNX telegram ignored; check the clocks if this happens often", "address", t.address, "timestamp", t.stamp)
+		return
+	}
+	m.status.LastTelegram, a.at, a.value, a.problem = now, now, "", ""
+	var ids []string
+	for id, link := range m.links {
+		var r request
+		var err error
+		switch t.address {
+		case link.Switch:
+			r, a.value, err = switchRequest(t)
+		case link.Brightness:
+			r, a.value, err = brightnessRequest(t)
+		default:
+			continue
+		}
+		ids = append(ids, id)
+		if err != nil {
+			a.problem = sentence(err)
+			continue
+		}
+		r.since = now
+		if r.on && r.percent == 0 {
+			r.percent = m.pending[id].percent // on after a brightness: the brightness turns it on
+		}
+		m.pending[id] = r
+	}
+	problem := a.problem
+	m.mu.Unlock()
+	if problem != "" {
+		m.Logger.Warn("KNX telegram not understood", "address", t.address, "error", problem)
+	}
+	signal(m.telegrams)
+	m.changed(ids...)
+}
+
+func switchRequest(t telegram) (request, string, error) {
+	switch t.value {
+	case "true", "1":
+		return request{on: true}, "On", nil
+	case "false", "0":
+		return request{}, "Off", nil
+	}
+	return request{}, "", fmt.Errorf("the last telegram had no value for switching (data type %s)", cmp.Or(t.dpt, "unknown"))
+}
+
+func brightnessRequest(t telegram) (request, string, error) {
+	percent, err := strconv.ParseFloat(t.value, 64)
+	// Other types of DPT 5 have a range of 0 to 255.
+	if err != nil || t.dpt != dptBrightness || percent < 0 || percent > 100 {
+		return request{}, "", fmt.Errorf("the last telegram had no brightness in percent (data type %s)", cmp.Or(t.dpt, "unknown"))
+	}
+	value := int(percent + .5)
+	return request{on: value > 0, percent: value}, fmt.Sprintf("%d %%", value), nil
+}
+
+// carryOut starts the commands for the last telegrams. A device that is busy
+// gets its command afterwards.
+func (m *Module) carryOut() {
+	m.mu.Lock()
+	pending := maps.Clone(m.pending)
+	m.mu.Unlock()
+	for id, r := range pending {
+		var err error
+		switch device, _, ok := m.State.Device(id); {
+		case !ok:
+			err = commands.ErrUnknownDevice
+		case device.Command.Phase == state.Running:
+			err = commands.ErrBusy
+		case !r.on:
+			err = m.Commands.Power(id, tasmota.PowerOff)
+		case r.percent > 0:
+			err = m.Commands.Dimmer(id, r.percent)
+		default:
+			err = m.Commands.Power(id, tasmota.PowerOn)
+		}
+		if errors.Is(err, commands.ErrBusy) && time.Since(r.since) < m.timing.maxWait {
+			continue // the end of the running command wakes Run
+		}
+		dropped := ""
+		if err != nil { // never later: nobody expects the lamp to change then
+			dropped = sentence(err)
+			m.Logger.Warn("KNX telegram not carried out", "device", id, "error", err.Error())
+		}
+		m.mu.Lock()
+		if m.pending[id] == r {
+			delete(m.pending, id)
+		}
+		changed := m.dropped[id] != dropped
+		m.dropped[id] = dropped
+		m.mu.Unlock()
+		if changed {
+			m.changed(id)
+		}
+	}
+}
+
+// sendStatus writes the reported state of the devices to the bus whenever it
+// differs from what was sent last.
+func (m *Module) sendStatus(ctx context.Context) {
+	delay := m.timing.retryMin
+	for {
+		var retry <-chan time.Time
+		if m.sendChanges(ctx) {
+			delay = m.timing.retryMin
+		} else {
+			retry = time.After(delay)
+			delay = min(2*delay, m.timing.retryMax)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-m.outdated:
+			if retry != nil { // do not try faster because devices report something
+				select {
+				case <-ctx.Done():
+					return
+				case <-retry:
+				}
+			}
+		case <-retry:
+		}
+	}
+}
+
+func (m *Module) sendChanges(ctx context.Context) (ok bool) {
+	m.mu.Lock()
+	links := m.links // replaced, never changed
+	m.mu.Unlock()
+	ok = true
+	for _, id := range slices.Sorted(maps.Keys(links)) {
+		for _, address := range links[id].status() {
+			if !m.sendValue(ctx, id, links[id], address) {
+				ok = false
+			}
+		}
+	}
+	return ok
+}
+
+func (m *Module) sendValue(ctx context.Context, id string, link Link, name string) (ok bool) {
+	device, _, known := m.State.Device(id)
+	if !known {
+		return true
+	}
+	value, shown := statusValue(device, link, name)
+	m.mu.Lock()
+	skip := value == "" || value == m.sent[name] || !m.status.Connected || m.links[id] != link
+	m.mu.Unlock()
+	if skip {
+		return true
+	}
+	point, err := m.point(ctx, name, false)
+	if err == nil {
+		err = m.client.write(ctx, point.ID, value)
+	}
+	if ctx.Err() != nil {
+		return true
+	}
+	m.mu.Lock()
+	if a := m.addresses[name]; a != nil && m.links[id] == link {
+		if err == nil {
+			m.sent[name] = value
+			m.status.LastStatus = time.Now()
+			a.value, a.at, a.problem = shown, m.status.LastStatus, m.wrongType(name, point.Meta.DPT)
+		} else {
+			a.problem = sentence(err)
+		}
+	}
+	m.mu.Unlock()
+	if err != nil {
+		m.Logger.Warn("KNX status not sent", "address", name, "error", err.Error())
+	}
+	m.changed(id)
+	return err == nil
+}
+
+// statusValue is the reported value for the gateway and for people, "" if the
+// device has not reported it. As usual for KNX, a lamp that is off has the
+// brightness 0.
+func statusValue(d state.Device, link Link, address string) (value, shown string) {
+	switch {
+	case address == link.SwitchStatus && d.Power != nil:
+		if *d.Power {
+			return "1", "On"
+		}
+		return "0", "Off"
+	case address == link.BrightnessStatus && d.Power != nil && !*d.Power:
+		return "0", "0 %"
+	case address == link.BrightnessStatus && d.Dimmer != nil:
+		percent := tasmota.DimmerPercent(*d.Dimmer)
+		return strconv.Itoa(percent), fmt.Sprintf("%d %%", percent)
+	}
+	return "", ""
+}
+
+func sentence(err error) string {
+	text := err.Error()
+	return strings.ToUpper(text[:1]) + text[1:] + "."
+}

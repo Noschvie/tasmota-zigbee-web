@@ -30,6 +30,8 @@ type Device struct {
 	LinkQuality                            int
 	// Silent devices accept commands but never report a value.
 	Silent bool
+	// Separate devices report the brightness without the power it switches.
+	Separate bool
 	// Forgotten values are missing in ZbInfo until the device reports one,
 	// as after a restart of the bridge.
 	Forgotten bool
@@ -445,6 +447,10 @@ func (b *Bridge) deliver(device *Device, request sendRequest, quiet bool) {
 		switch {
 		case name == "Dimmer" && isNumber && device.Dimmer != nil:
 			device.Dimmer = &level
+			if device.Power != nil { // the brightness also switches
+				power := min(level, 1)
+				device.Power = &power
+			}
 		case name == "CT" && isNumber && device.CT != nil:
 			level = min(level, MaxCT)
 			device.CT = &level
@@ -463,6 +469,9 @@ func (b *Bridge) deliver(device *Device, request sendRequest, quiet bool) {
 	}
 	device.Forgotten = false
 	reported := *device
+	if _, dimmed := send["Dimmer"]; dimmed && device.Separate {
+		reported.Power = nil
+	}
 	if read, ok := request.Read.(map[string]any); ok { // only the values that were asked for
 		reported.Values = nil
 		for name, value := range map[string]**int{"Power": &reported.Power, "Dimmer": &reported.Dimmer, "CT": &reported.CT} {

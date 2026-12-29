@@ -1,0 +1,359 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package knx
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
+	"github.com/noschvie/tasmota-zigbee-web/internal/config"
+	"github.com/noschvie/tasmota-zigbee-web/internal/live"
+	"github.com/noschvie/tasmota-zigbee-web/internal/simknx"
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
+)
+
+const (
+	lamp  = "0x000D6F00AABBCCDD"
+	other = "0x000D6F00AABBCC07"
+)
+
+// fakeCommands are lamps that follow at once, unless they are held.
+type fakeCommands struct {
+	store *state.Store
+	mu    sync.Mutex
+	calls []string
+	err   error
+}
+
+func (f *fakeCommands) run(id, call string, report tasmota.DeviceReport) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+	if f.err == nil {
+		device, _, _ := f.store.Device(id)
+		report.ShortAddress = device.ShortAddress
+		f.store.Report(report)
+	}
+	return f.err
+}
+
+func (f *fakeCommands) Power(id string, power tasmota.Power) error {
+	on := power == tasmota.PowerOn
+	return f.run(id, string(power), tasmota.DeviceReport{Power: &on})
+}
+
+func (f *fakeCommands) Dimmer(id string, percent int) error {
+	on, raw := percent > 0, tasmota.DimmerRaw(percent)
+	return f.run(id, fmt.Sprint(percent), tasmota.DeviceReport{Power: &on, Dimmer: &raw})
+}
+
+func (f *fakeCommands) made() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+type fixture struct {
+	*Module
+	gateway  *simknx.Gateway
+	commands *fakeCommands
+	saved    *Links
+}
+
+var full = Link{Switch: "1/1/1", SwitchStatus: "1/1/2", Brightness: "1/1/3", BrightnessStatus: "1/1/4"}
+
+func start(t *testing.T, links Links, prepare func(*Module, *simknx.Gateway)) fixture {
+	t.Helper()
+	gateway := simknx.New(
+		simknx.Point{Address: "1/1/1", DPT: "1.001", Title: "Switch", Seen: true},
+		simknx.Point{Address: "1/1/2", DPT: "1.001"},
+		simknx.Point{Address: "1/1/3", DPT: "5.001", Seen: true},
+		simknx.Point{Address: "1/1/4", DPT: "5.001"},
+		simknx.Point{Address: "1/1/5", DPT: "1.001"},
+		simknx.Point{Address: "1/1/6", DPT: "9.001", Seen: true})
+	server := httptest.NewServer(gateway)
+	t.Cleanup(server.Close)
+	address, _ := url.Parse(server.URL)
+	hub := live.NewHub()
+	store := state.New("bridge", nil, nil, hub.Publish)
+	off, raw := false, 254
+	store.UpdateBridge(func(b *state.Bridge) { b.BrokerConnected, b.Presence, b.Ready = true, state.Online, true })
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0001", IEEEAddress: lamp, Name: "Lamp", Power: &off, Dimmer: &raw})
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: other, Name: "Other", Power: &off})
+	fake, saved := &fakeCommands{store: store}, new(Links)
+	module := New(config.KNXConfig{URL: address, ClientID: simknx.ClientID, ClientSecret: simknx.ClientSecret},
+		Dependencies{State: store, Commands: fake, Live: hub, Links: links, Logger: slog.New(slog.DiscardHandler),
+			Save: func(l Links) error { *saved = l; return nil }})
+	module.timing.retryMin, module.timing.retryMax, module.timing.resync = 20*time.Millisecond, 50*time.Millisecond, 30*time.Millisecond
+	if prepare != nil {
+		prepare(module, gateway)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- module.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	return fixture{module, gateway, fake, saved}
+}
+
+func (f fixture) eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout: %s; status %+v; link %+v; calls %v; writes %v", what, f.Status(), f.Link(lamp), f.commands.made(), f.gateway.Writes())
+		}
+	}
+}
+
+func (f fixture) following(t *testing.T, address string) {
+	t.Helper()
+	f.eventually(t, "following "+address, func() bool {
+		_, n := f.gateway.Connections(address)
+		return n == 1 && f.Status().Connected
+	})
+}
+
+func (f fixture) written(t *testing.T, want ...simknx.Write) {
+	t.Helper()
+	f.eventually(t, fmt.Sprint("written ", want), func() bool { return reflect.DeepEqual(f.gateway.Writes(), want) })
+}
+
+func (f fixture) called(t *testing.T, want ...string) {
+	t.Helper()
+	f.eventually(t, fmt.Sprint("called ", want), func() bool { return slices.Equal(f.commands.made(), want) })
+}
+
+func TestCommandsAndStatus(t *testing.T) {
+	f := start(t, Links{lamp: full}, nil)
+	// The state is sent after the start; the lamp is off, so its brightness is 0.
+	want := []simknx.Write{{Address: "1/1/2", Value: "0"}, {Address: "1/1/4", Value: "0"}}
+	f.written(t, want...)
+	f.following(t, "1/1/1")
+
+	f.gateway.Telegram("1/1/3", 40)
+	want = append(want, simknx.Write{Address: "1/1/2", Value: "1"}, simknx.Write{Address: "1/1/4", Value: "40"})
+	f.written(t, want...)
+	f.gateway.Telegram("1/1/1", false)
+	want = append(want, simknx.Write{Address: "1/1/2", Value: "0"}, simknx.Write{Address: "1/1/4", Value: "0"})
+	f.written(t, want...)
+	f.gateway.Telegram("1/1/1", true)
+	want = append(want, simknx.Write{Address: "1/1/2", Value: "1"}, simknx.Write{Address: "1/1/4", Value: "40"})
+	f.written(t, want...)
+	f.gateway.Telegram("1/1/3", 0) // off, and the lamp keeps its brightness
+	f.called(t, "40", "off", "on", "off")
+
+	link := f.Link(lamp)
+	if link.SwitchState.Title != "Switch" || link.SwitchState.Value != "On" || link.BrightnessState.Value != "0 %" {
+		t.Errorf("link = %+v", link)
+	}
+	// Nothing is written to an address that carries commands, so there is no loop.
+	for _, write := range f.gateway.Writes() {
+		if write.Address == full.Switch || write.Address == full.Brightness {
+			t.Errorf("command written: %v", write)
+		}
+	}
+}
+
+func TestOldTelegramIsIgnored(t *testing.T) {
+	f := start(t, Links{lamp: full}, nil)
+	f.following(t, "1/1/1")
+	f.gateway.TelegramAt("1/1/1", true, time.Now().Add(-2*time.Minute))
+	f.gateway.Telegram("1/1/3", 70)
+	f.called(t, "70")
+}
+
+func TestReconnectSwitchesNothing(t *testing.T) {
+	f := start(t, Links{lamp: full}, nil)
+	f.following(t, "1/1/1")
+	f.eventually(t, "first status", func() bool { return len(f.gateway.Writes()) == 2 })
+	f.gateway.Telegram("1/1/1", true)
+	f.called(t, "on")
+	f.eventually(t, "status", func() bool { return len(f.gateway.Writes()) == 4 })
+	f.gateway.Restart() // also forgets the tokens
+	f.eventually(t, "second connection", func() bool { n, _ := f.gateway.Connections(""); return n >= 2 })
+	f.following(t, "1/1/1")
+	f.gateway.Telegram("1/1/1", false)
+	f.called(t, "on", "off")
+	f.eventually(t, "status with a new token", func() bool { return len(f.gateway.Writes()) == 6 })
+}
+
+// The next connection is there before the token of the first one expires.
+func TestRenewalLosesNothing(t *testing.T) {
+	f := start(t, Links{lamp: {Switch: "1/1/1"}}, func(_ *Module, g *simknx.Gateway) { g.SetTokenLife(400 * time.Millisecond) })
+	f.following(t, "1/1/1")
+	var want []string
+	for i := 0; ; i++ {
+		total, _ := f.gateway.Connections("")
+		if total >= 4 {
+			break
+		}
+		if i > 1000 {
+			t.Fatal("connection not renewed")
+		}
+		if _, following := f.gateway.Connections("1/1/1"); following == 0 {
+			t.Fatal("nobody followed the address during the renewal")
+		}
+		power := []string{"on", "off"}[i%2]
+		f.gateway.Telegram("1/1/1", power == "on")
+		want = append(want, power)
+		f.eventually(t, "telegram", func() bool { return len(f.commands.made()) >= len(want) })
+	}
+	f.called(t, want...)
+}
+
+func TestAddressWithoutTelegram(t *testing.T) {
+	f := start(t, Links{lamp: {Switch: "1/1/5"}}, nil)
+	f.eventually(t, "waiting", func() bool { return f.Link(lamp).SwitchState.Waiting })
+	f.gateway.Telegram("1/1/5", true) // makes the address known
+	f.following(t, "1/1/5")
+	f.gateway.Telegram("1/1/5", false)
+	f.called(t, "off")
+	f.eventually(t, "not waiting", func() bool { return !f.Link(lamp).SwitchState.Waiting })
+}
+
+func TestWrongAddresses(t *testing.T) {
+	f := start(t, Links{lamp: {Switch: "1/1/6", Brightness: "9/1/1"}}, nil)
+	f.eventually(t, "problems", func() bool {
+		l := f.Link(lamp)
+		return strings.Contains(l.SwitchState.Problem, "data type is 9.001") && strings.Contains(l.BrightnessState.Problem, "does not know")
+	})
+	f.following(t, "1/1/6")
+	f.gateway.Telegram("1/1/6", 21.5)
+	f.eventually(t, "value refused", func() bool { return strings.Contains(f.Link(lamp).SwitchState.Problem, "no value for switching") })
+	if calls := f.commands.made(); len(calls) > 0 {
+		t.Errorf("calls = %v", calls)
+	}
+}
+
+func TestProblemsOfTheGateway(t *testing.T) {
+	t.Run("client", func(t *testing.T) {
+		f := start(t, Links{lamp: full}, func(m *Module, _ *simknx.Gateway) { m.client.ClientSecret = "wrong-one" })
+		f.eventually(t, "problem", func() bool { return strings.Contains(f.Status().Problem, "does not accept KNX_CLIENT_ID") })
+		if strings.Contains(f.Status().Problem, "wrong-one") {
+			t.Error("the problem repeats the secret")
+		}
+	})
+	t.Run("no write scope", func(t *testing.T) {
+		f := start(t, Links{lamp: full}, func(_ *Module, g *simknx.Gateway) { g.SetScopes("read", "manage") })
+		f.eventually(t, "problem", func() bool { return strings.Contains(f.Link(lamp).SwitchStatusState.Problem, `scope "write"`) })
+		f.following(t, "1/1/1") // commands work all the same
+		f.gateway.Telegram("1/1/1", true)
+		f.called(t, "on")
+	})
+	t.Run("bus", func(t *testing.T) {
+		f := start(t, Links{lamp: full}, func(_ *Module, g *simknx.Gateway) { g.SetFailing(true) })
+		f.eventually(t, "problem", func() bool { return strings.Contains(f.Link(lamp).SwitchStatusState.Problem, "read-only") })
+		f.gateway.SetFailing(false)
+		f.eventually(t, "status", func() bool { // in any order
+			writes := f.gateway.Writes()
+			return len(writes) == 2 && slices.Contains(writes, simknx.Write{Address: "1/1/2", Value: "0"}) &&
+				slices.Contains(writes, simknx.Write{Address: "1/1/4", Value: "0"})
+		})
+	})
+}
+
+func TestBusyDeviceGetsTheLastTelegram(t *testing.T) {
+	f := start(t, Links{lamp: full}, nil)
+	f.following(t, "1/1/1")
+	f.State.BeginCommand(lamp, state.Refresh)
+	for _, percent := range []int{10, 20, 30} {
+		f.gateway.Telegram("1/1/3", percent)
+	}
+	f.gateway.Telegram("1/1/1", true) // does not replace the brightness
+	f.eventually(t, "telegrams", func() bool { return f.Link(lamp).SwitchState.Value == "On" })
+	if calls := f.commands.made(); len(calls) > 0 {
+		t.Errorf("busy, but calls = %v", calls)
+	}
+	f.State.EndCommand(lamp, "")
+	f.called(t, "30")
+}
+
+func TestDroppedTelegram(t *testing.T) {
+	f := start(t, Links{lamp: full}, func(m *Module, _ *simknx.Gateway) { m.timing.maxWait = 10 * time.Millisecond })
+	f.following(t, "1/1/1")
+	f.State.BeginCommand(lamp, state.Probe)
+	f.gateway.Telegram("1/1/1", true)
+	f.eventually(t, "dropped", func() bool { return strings.Contains(f.Link(lamp).Dropped, "still running") })
+	f.State.EndCommand(lamp, "")
+
+	f.commands.mu.Lock()
+	f.commands.err = commands.ErrUnavailable
+	f.commands.mu.Unlock()
+	f.gateway.Telegram("1/1/1", true)
+	f.eventually(t, "offline", func() bool { return strings.Contains(f.Link(lamp).Dropped, "bridge is not available") })
+	f.commands.mu.Lock()
+	f.commands.err = nil
+	f.commands.mu.Unlock()
+	f.gateway.Telegram("1/1/1", false)
+	f.eventually(t, "carried out", func() bool { return f.Link(lamp).Dropped == "" })
+	f.called(t, "on", "off") // the dropped ones are not repeated
+}
+
+func TestSetLink(t *testing.T) {
+	f := start(t, nil, nil)
+	if err := f.SetLink(lamp, Link{Switch: " 01/1/001 ", SwitchStatus: "1/1/2"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := (Links{lamp: {Switch: "1/1/1", SwitchStatus: "1/1/2"}}); !reflect.DeepEqual(*f.saved, want) {
+		t.Errorf("saved = %v", *f.saved)
+	}
+	f.following(t, "1/1/1") // without a new connection
+	f.written(t, simknx.Write{Address: "1/1/2", Value: "0"})
+
+	for name, test := range map[string]struct {
+		link Link
+		want string
+	}{
+		"no address":        {Link{Switch: "1/1"}, "not a group address"},
+		"out of range":      {Link{Switch: "1/8/1"}, "not a group address"},
+		"twice":             {Link{Switch: "1/1/5", SwitchStatus: "1/1/5"}, "only once"},
+		"status is command": {Link{SwitchStatus: "1/1/1"}, "already used by Lamp"},
+		"command is status": {Link{Switch: "1/1/2"}, "already used by Lamp"},
+		"status twice":      {Link{SwitchStatus: "1/1/2"}, "already used by Lamp"},
+	} {
+		if err := f.SetLink(other, test.link); !errors.Is(err, commands.ErrInvalid) || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := f.SetLink(other, Link{Switch: "1/1/1"}); err != nil { // one button for two lamps
+		t.Fatal(err)
+	}
+	f.gateway.Telegram("1/1/1", true)
+	f.called(t, "on", "on")
+
+	f.Save = func(Links) error { return errors.New("disk full") }
+	if err := f.SetLink(other, Link{}); err == nil || f.Link(other).Link.Switch == "" {
+		t.Errorf("unsaved change applied: %v", err)
+	}
+	if err := f.SetLink("0x0000000000000009", Link{Switch: "1/1/1"}); !errors.Is(err, commands.ErrUnknownDevice) {
+		t.Errorf("unknown device: %v", err)
+	}
+}
+
+func TestRemovedDeviceLosesItsLink(t *testing.T) {
+	f := start(t, Links{lamp: full}, nil)
+	f.following(t, "1/1/1")
+	f.State.Remove(lamp)
+	f.eventually(t, "link removed", func() bool { return f.Link(lamp).Link == Link{} })
+	f.gateway.Telegram("1/1/1", true)
+	if calls := f.commands.made(); len(calls) > 0 {
+		t.Errorf("calls = %v", calls)
+	}
+}

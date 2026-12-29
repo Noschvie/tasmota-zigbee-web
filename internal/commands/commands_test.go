@@ -255,3 +255,27 @@ func TestOneCommandAtATime(t *testing.T) {
 		t.Error("commands overlap")
 	}
 }
+
+// The brightness also switches a lamp, but not every lamp says so.
+func TestDimmerReadsPower(t *testing.T) {
+	f := startWith(t, nil, func(b *simbridge.Bridge, _ *Timeouts) {
+		off, level := 0, 120
+		b.Join(simbridge.Device{Short: "0x0003", IEEE: "0x0000000000000003", Name: "Separate", Power: &off, Dimmer: &level, Separate: true,
+			Groups:    map[int]map[int]simbridge.Scene{7: {}},
+			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0004", "0x0006", "0x0008"}, Output: []string{}}}})
+	})
+	const id = "0x0000000000000003"
+	f.eventually(t, "device", func() bool { return f.device(id).Complete() && f.device(id).Power != nil })
+	for _, step := range []struct {
+		percent int
+		on      bool
+	}{{50, true}, {0, false}} {
+		if err := f.Dimmer(id, step.percent); err != nil {
+			t.Fatal(err)
+		}
+		f.eventually(t, "power", func() bool { d := f.device(id); return d.Command.Phase == state.Idle && *d.Power == step.on })
+	}
+	if n := f.sent(`ZbSend {"Device":"0x0003","Read":{"Power":true}}`); n != 2 {
+		t.Errorf("%d reads; commands %v", n, f.bridge.Commands())
+	}
+}

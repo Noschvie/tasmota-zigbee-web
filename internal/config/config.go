@@ -37,6 +37,8 @@ type Config struct {
 	MQTT    MQTTConfig
 	// Topics are the MQTT topics of the Zigbee bridge.
 	Topics tasmota.Topics
+	// KNX is the access to the Semantic KNX Gateway; nil without one.
+	KNX *KNXConfig
 }
 
 // MQTTConfig is the connection to the MQTT broker.
@@ -47,6 +49,13 @@ type MQTTConfig struct {
 	Password string
 	// ClientID must be unique per broker; default with a random suffix.
 	ClientID string
+}
+
+// KNXConfig is the access to the Semantic KNX Gateway.
+type KNXConfig struct {
+	// URL is the address without the path of the API, e.g. http://knx-gateway:3000.
+	URL                    *url.URL
+	ClientID, ClientSecret string
 }
 
 // Load reads and validates the configuration. lookup is os.LookupEnv in production.
@@ -87,6 +96,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	if cfg.Topics, err = tasmota.NewTopics(topic,
 		get("TASMOTA_FULL_TOPIC", tasmota.DefaultFullTopic),
 		get("TASMOTA_PREFIXES", tasmota.DefaultPrefixes)); err != nil {
+		return Config{}, err
+	}
+
+	if cfg.KNX, err = loadKNX(get); err != nil {
 		return Config{}, err
 	}
 
@@ -156,6 +169,26 @@ func loadMQTT(get func(name, fallback string) string) (MQTTConfig, error) {
 		Password: get("MQTT_PASSWORD", ""),
 		ClientID: get("MQTT_CLIENT_ID", "tasmota-zigbee-web-"+rand.Text()[:8]),
 	}, nil
+}
+
+// loadKNX returns nil without KNX_GATEWAY_URL: the KNX module is optional.
+func loadKNX(get func(name, fallback string) string) (*KNXConfig, error) {
+	address, id, secret := get("KNX_GATEWAY_URL", ""), get("KNX_CLIENT_ID", ""), get("KNX_CLIENT_SECRET", "")
+	if address == "" {
+		return nil, nil
+	}
+	// The value is not repeated in the errors: it could contain a password.
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
+		return nil, fmt.Errorf("KNX_GATEWAY_URL must be a URL like http://knx-gateway:3000, without /api/v2")
+	}
+	if u.User != nil {
+		return nil, fmt.Errorf("KNX_GATEWAY_URL must not contain credentials, use KNX_CLIENT_ID and KNX_CLIENT_SECRET")
+	}
+	if id == "" || secret == "" {
+		return nil, fmt.Errorf("KNX_CLIENT_ID and KNX_CLIENT_SECRET are required with KNX_GATEWAY_URL")
+	}
+	return &KNXConfig{URL: u, ClientID: id, ClientSecret: secret}, nil
 }
 
 // NormalizeBasePath checks BASE_PATH and returns it with a leading slash and

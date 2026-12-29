@@ -60,6 +60,7 @@ func (h *Hub) Publish(change state.Change) {
 				sub.pending.Devices = append(sub.pending.Devices, id)
 			}
 		}
+		sub.pending.Removed = append(sub.pending.Removed, change.Removed...)
 		select {
 		case sub.wake <- struct{}{}:
 		default: // already signalled

@@ -99,7 +99,33 @@ func (s *Service) Dimmer(id string, percent int) error {
 	if err != nil {
 		return err
 	}
-	return s.setValue(id, c)
+	return s.setValueThen(id, c, func() error { s.readPower(id, percent > 0); return nil })
+}
+
+// readPower asks a device whether it is on, unless it is known to be as
+// expected. The brightness also switches a lamp, but not every lamp reports
+// that by itself. Without an answer the known value stays: the brightness is
+// confirmed already.
+func (s *Service) readPower(id string, expected bool) {
+	device, _, ok := s.store.Device(id)
+	if !ok || !device.Switchable() || device.Power != nil && *device.Power == expected {
+		return
+	}
+	_ = s.wait(&job{timeout: s.timeouts.Send, prepare: func() (request, error) {
+		device, _, ok := s.store.Device(id)
+		if !ok {
+			return request{}, ErrUnknownDevice
+		}
+		short := device.ShortAddress
+		return request{command: tasmota.ToDevice(short, 0).Read("Power"), match: func(m tasmota.Message) (bool, error) {
+			for _, report := range m.Received {
+				if report.ShortAddress == short && report.Power != nil {
+					return true, nil
+				}
+			}
+			return false, rejected(m, "ZbSend")
+		}}, nil
+	}})
 }
 
 // ColorTemperature sets the color temperature in mired.
@@ -114,8 +140,13 @@ func (s *Service) ColorTemperature(id string, mired int) error {
 // setValue changes a value of a device. "Done" only means that the bridge has
 // accepted the command; the value reported by the device decides.
 func (s *Service) setValue(id string, c change) error {
+	return s.setValueThen(id, c, func() error { return nil })
+}
+
+// setValueThen does the same and runs then after a success.
+func (s *Service) setValueThen(id string, c change, then func() error) error {
 	different := "" // written by match, read after the job has ended
-	return s.action(id, c.kind, s.timeouts.Send, func(short string) request {
+	return s.actionThen(id, c.kind, s.timeouts.Send, func(short string) request {
 		to := tasmota.ToDevice(short, 0)
 		return request{command: c.command(to), readback: s.readback(to, c.attribute), match: func(m tasmota.Message) (bool, error) {
 			for _, report := range m.Received {
@@ -130,7 +161,7 @@ func (s *Service) setValue(id string, c change) error {
 			}
 			return false, cmp.Or(rejected(m, "ZbSend"), refused(m, short, c.cluster))
 		}}
-	}, func() string { return different })
+	}, func() string { return different }, then)
 }
 
 // readback is the command that reads a new value, if the bridge does not do

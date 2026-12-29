@@ -23,6 +23,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
+	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
 	"github.com/noschvie/tasmota-zigbee-web/internal/live"
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
 	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
@@ -73,11 +74,20 @@ type Commands interface {
 	Stats() commands.Stats
 }
 
+// KNX is the optional link to KNX group addresses.
+type KNX interface {
+	Status() knx.Status
+	Link(id string) knx.LinkStatus
+	SetLink(id string, link knx.Link) error
+}
+
 // Dependencies of the handler.
 type Dependencies struct {
 	State    *state.Store
 	Commands Commands
 	Live     *live.Hub
+	// KNX links devices with group addresses; nil without a KNX gateway.
+	KNX KNX
 	// BasePath is the normalised BASE_PATH ("/zigbee", or "" at the root).
 	BasePath string
 	Version  string
@@ -139,6 +149,10 @@ func NewHandler(deps Dependencies) http.Handler {
 		return h.Commands.Remove(id)
 	}))
 	h.groupRoutes(mux)
+	if h.KNX != nil {
+		mux.HandleFunc("GET /devices/{device}/knx", h.knxForm)
+		mux.HandleFunc("POST /devices/{device}/knx", h.setKNX)
+	}
 	mux.HandleFunc("POST /pairing", h.permitJoin)
 	mux.HandleFunc("POST /refresh", h.refresh)
 	return securityHeaders(withBasePath(h.BasePath, mount(h.BasePath, mux, http.HandlerFunc(h.healthz))))

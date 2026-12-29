@@ -4,17 +4,17 @@ Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee B
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
 **Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes,
-groups with scenes and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
+groups with scenes, KNX group addresses and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
 can also remove devices.
 
 | Page | Content |
 |---|---|
 | Devices | Name of the bridge (its `DeviceName`, otherwise the topic), all devices with their state, power switch or readings |
-| Device | Readings, power, brightness, color temperature, name, addresses, attributes, endpoints and clusters, probe, removal |
+| Device | Readings, power, brightness, color temperature, name, addresses, KNX group addresses, attributes, endpoints and clusters, probe, removal |
 | Groups | All groups with their devices, scenes and a power switch; new groups |
 | Group | Power, brightness and color temperature of all its devices, adding and removing devices, scenes |
 | Pairing | Opens the network for 60 seconds and lists the devices that join |
-| Service | Device name and topic of the bridge, state of broker and bridge, running and failed commands |
+| Service | Device name and topic of the bridge, state of broker, bridge and KNX gateway, running and failed commands |
 
 All pages follow the bridge live.
 
@@ -39,7 +39,9 @@ If Mosquitto runs in a container, both need a common Docker network (see the end
 | `TASMOTA_TOPIC` | – | Required. Topic of the bridge |
 | `TASMOTA_FULL_TOPIC` | `%prefix%/%topic%/` | `FullTopic` of the bridge |
 | `TASMOTA_PREFIXES` | `cmnd,stat,tele` | `Prefix1` to `Prefix3` of the bridge |
-| `DATA_DIR` | `/data` | Directory for `clusters.json` and `groups.json`; must be writable |
+| `DATA_DIR` | `/data` | Directory for `clusters.json`, `groups.json` and `knx.json`; must be writable |
+| `KNX_GATEWAY_URL` | – | Optional. Address of the KNX gateway without `/api/v2`, e.g. `http://knx-gateway:3000`; turns KNX on |
+| `KNX_CLIENT_ID`, `KNX_CLIENT_SECRET` | – | OAuth client of the KNX gateway; required with `KNX_GATEWAY_URL` |
 | `HTTP_ADDR` | `:8090` | Listen address |
 | `BASE_PATH` | – | Path prefix behind a reverse proxy, e.g. `/zigbee` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -95,6 +97,34 @@ programs; these have no names at first. Devices only answer while they have powe
 that can be switched or dimmed can be added. Of a device with several outputs, one endpoint is used: the first with the
 cluster Groups (`0x0004`).
 
+### KNX
+
+With the [Semantic KNX Gateway](https://github.com/Noschvie/semantic-knx-gateway), KNX group addresses can control a
+device and show its state. The page of the device has a panel "KNX" for up to four addresses:
+
+| Function | Data type | Direction |
+|---|---|---|
+| Switch | 1.001 | from KNX |
+| Switch status | 1.001 | to KNX |
+| Brightness | 5.001 | from KNX; 0 % switches off, other values switch on |
+| Brightness status | 5.001 | to KNX; 0 % while the lamp is off |
+
+The OAuth client needs the scopes `read` and `write` in `OAUTH_CLIENTS` of the gateway. Without `write`, telegrams still
+control the devices, but no status is sent. All addresses must be part of the ETS project in the gateway.
+
+- Only new telegrams count. Nothing is switched after a start or a reconnect, and telegrams during an interruption are
+  lost. If the device is busy, only the last telegram is carried out, and not later than after 10 seconds.
+- The status is what the device has reported. It is sent when it changes and once after the start.
+- A status needs an address of its own, so that it can never act as a command. Several devices can follow one command.
+- The gateway only allows to follow an address after it has seen a telegram on it. For a new address the first telegram
+  is therefore lost; the panel says "Waiting" until then, and follows at the latest 30 seconds after it.
+- The gateway does not tell an answer to a read request from a write telegram. Do not set the read flag for objects on
+  the command addresses, otherwise such an answer switches the device.
+- Dimming with a long key press (3.007) is not supported yet, nor are groups of devices.
+- Do not run another link between the same addresses and devices, e.g. in Node-RED, at the same time.
+
+The addresses are kept in `knx.json` in `DATA_DIR`. They are deleted when the device is removed here.
+
 ### Removing a device
 
 "Remove device" sends `ZbLeave` and then `ZbForget`. The bridge does not report whether the device has really left. One
@@ -109,6 +139,9 @@ go generate ./...          # after changes to *.templ
 # without hardware: MQTT broker with a simulated bridge
 go run ./e2e/simbridge 127.0.0.1:1883
 AUTH_DISABLED=true DATA_DIR=/tmp MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim go run ./cmd/tasmota-zigbee-web
+
+# without KNX: simulated gateway; it prints the variables, and "1/1/1 true" as input is a telegram
+go run ./e2e/simknx 127.0.0.1:3000
 ```
 
 | Package | Task |
@@ -117,9 +150,10 @@ AUTH_DISABLED=true DATA_DIR=/tmp MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim
 | `internal/mqtt` | Connection to the broker |
 | `internal/state` | Last reported state of bridge and devices |
 | `internal/commands` | Queue, answers and timeouts; the only way to send a command |
-| `internal/files` | Files with the clusters of the devices and with the groups |
+| `internal/knx` | Optional link between devices and KNX group addresses |
+| `internal/files` | Files with clusters, groups and KNX addresses |
 | `internal/live`, `internal/web` | Event stream, pages and actions |
-| `internal/simbridge` | Simulated bridge for tests |
+| `internal/simbridge`, `internal/simknx` | Simulated bridge and simulated KNX gateway for tests |
 
 ## License
 

@@ -220,6 +220,8 @@ type DetailView struct {
 	Values        []ValueView
 	// Groups are the groups the device belongs to.
 	Groups []GroupLink
+	// KNX is nil without a KNX gateway, and for devices without functions.
+	KNX *KNXView
 }
 
 // Title is the name of the device.
@@ -299,6 +301,7 @@ func (h *handler) detailView(id string) DetailView {
 	view.ClustersKnown = d.ClustersKnown()
 	view.Readings, _ = h.readingViews(d)
 	view.Values = h.valueViews(d)
+	view.KNX = h.knxView(d)
 	for _, group := range snapshot.Groups {
 		if group.Has(id) {
 			view.Groups = append(view.Groups, groupLink(group))
@@ -362,6 +365,7 @@ type ServiceView struct {
 	FailureAt, FailureText     string
 	Reading, Locked            bool
 	Error                      string
+	KNX                        *KNXServiceView // nil without a KNX gateway
 }
 
 func (h *handler) serviceView(problem string) ServiceView {
@@ -378,6 +382,14 @@ func (h *handler) serviceView(problem string) ServiceView {
 		Running: stats.Running, Waiting: stats.Waiting, Succeeded: stats.Succeeded, Failed: stats.Failed,
 		Reading: online && stats.Reading, Error: problem}
 	view.Locked = !online || view.Reading
+	if h.KNX != nil {
+		status := h.KNX.Status()
+		view.KNX = &KNXServiceView{Indicator: "fail", Label: "not connected", Problem: status.Problem, Linked: status.Linked,
+			LastTelegram: format(status.LastTelegram), LastStatus: format(status.LastStatus)}
+		if status.Connected {
+			view.KNX.Indicator, view.KNX.Label = "", "connected"
+		}
+	}
 	if failure := stats.LastFailure; !failure.At.IsZero() {
 		view.FailureAt, view.FailureText = format(failure.At), failure.Command+": "+failure.Error
 	}

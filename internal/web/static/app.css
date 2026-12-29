@@ -747,6 +747,9 @@ a.device-name { color: var(--accent-fg); }
 .readings-list dd { margin: 0; }
 .attribute-table td { font-variant-numeric: tabular-nums; }
 .attribute-value { font-family: var(--font-mono), monospace; overflow-wrap: anywhere; }
+.knx-table td { vertical-align: top; }
+.knx-note { margin: 0; padding: 0 17px 14px; color: var(--muted); font-size: var(--fs-meta); }
+.knx-note.failed { color: var(--bad); font-weight: 500; }
 .panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
 .button.danger { border-color: var(--bad-solid); background: var(--bad-solid); color: var(--on-bad); }
 
@@ -766,6 +769,7 @@ a.device-name { color: var(--accent-fg); }
 .pairing .hint { margin-top: 4px; }
 .countdown { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .panel-grid.service-panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.panel-grid.service-panels.four { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
 
 dialog.dialog {
 	width: min(460px, calc(100vw - 32px));
@@ -806,7 +810,7 @@ dialog.dialog::backdrop { background: var(--backdrop); }
 .field input:focus, .field select:focus { outline: var(--focus-ring); outline-offset: var(--focus-inside-offset); outline-width: var(--focus-inside-width); border-color: var(--accent); }
 
 @media (max-width: 56.25rem) {
-	.panel-grid, .panel-grid.service-panels { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+	.panel-grid, .panel-grid.service-panels, .panel-grid.service-panels.four { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
 }
 @media (max-width: 44.99rem) {
 	.col-endpoint { display: none; }
