@@ -24,7 +24,7 @@ also worked with real hardware, so far one Tasmota bridge with one dimmable lamp
 | KNX: dimming with a long key press (data type 3.007) | Confirmed |
 | KNX: setting the brightness (data type 5.001) and sending its status to the bus | Not confirmed yet |
 | KNX: brightness when switched on | Not confirmed yet |
-| KNX: datapoints chosen from a list | Not confirmed yet |
+| KNX: datapoints chosen from a list | Confirmed |
 | Sending the log to a syslog server | Confirmed |
 
 ## Next
