@@ -21,6 +21,7 @@ import (
 	// The distroless image has no time zone database; embed it so TZ works.
 	_ "time/tzdata"
 
+	"github.com/noschvie/tasmota-zigbee-web/internal/auth"
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
 	"github.com/noschvie/tasmota-zigbee-web/internal/config"
 	"github.com/noschvie/tasmota-zigbee-web/internal/files"
@@ -110,6 +111,9 @@ func run() error {
 		State: store, Commands: service, Live: hub,
 		BasePath: cfg.BasePath, Version: version, Location: cfg.Location, Logger: logger.With("component", "web"),
 	}
+	if cfg.OIDC != nil {
+		pages.Auth = auth.New(*cfg.OIDC)
+	}
 	var knxModule *knx.Module
 	if cfg.KNX != nil {
 		file := files.KNX(cfg.DataDir)
@@ -131,7 +135,11 @@ func run() error {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	logger.Warn("sign-in is disabled (AUTH_DISABLED): everyone who reaches the port can switch the devices")
+	if cfg.OIDC != nil {
+		logger.Info("sign-in with Keycloak", "issuer", cfg.OIDC.IssuerURL, "client", cfg.OIDC.ClientID, "role", cfg.OIDC.RequiredRole)
+	} else {
+		logger.Warn("sign-in is disabled (AUTH_DISABLED): everyone who reaches the port can switch the devices")
+	}
 	errs := make(chan error, 2)
 	var background sync.WaitGroup
 	background.Go(func() { service.Run(ctx) })

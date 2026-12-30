@@ -18,7 +18,7 @@ templ PairingPage(meta PageMeta, view PairingView) {
 }
 
 templ pairingLive(view PairingView) {
-	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ accountFrom(ctx).CSRFToken }>
 		@bridgeNotices(view.Bridge)
 		<section class="panel pairing" aria-label="Network">
 			<div>

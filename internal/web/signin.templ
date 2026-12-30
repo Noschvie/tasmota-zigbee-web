@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: 2026 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package web
+
+// Taken from the Phylax Syslog Viewer (viewer/internal/web/signin.templ, commit cf5f0f3).
+
+templ SignInPage(meta PageMeta, view SignInView) {
+	@Layout(meta, BridgeView{}) {
+		<div class="auth-center">
+			<div class="page-heading">
+				<div>
+					<h1>Sign in</h1>
+					<p class="subtitle">Only signed-in users can see and switch the Zigbee devices.</p>
+				</div>
+			</div>
+			if view.Error != "" {
+				<div class="notice" role="alert"><strong>Sign-in failed</strong>{ view.Error }</div>
+			}
+			<section class="panel auth-panel" aria-label="Sign in">
+				<h2>Sign in with your account</h2>
+				<p>The sign-in uses Keycloak. This application does not see your password.</p>
+				<a class="button" href={ appURL(ctx, view.LoginURL()) }>Sign in with Keycloak</a>
+			</section>
+		</div>
+	}
+}
+
+templ ForbiddenPage(meta PageMeta, view ForbiddenView) {
+	@Layout(meta, BridgeView{}) {
+		<div class="auth-center">
+			<div class="page-heading">
+				<div>
+					<h1>Access denied</h1>
+					<p class="subtitle">You are signed in, but your account may not use this application.</p>
+				</div>
+			</div>
+			<section class="panel auth-panel" aria-label="Access denied">
+				<h2>{ view.Username } has no access</h2>
+				<p>Access needs the role <code>{ view.Role }</code> of the client <code>{ view.ClientID }</code>. An administrator can assign it in Keycloak. Then sign out and in again.</p>
+				@signOut("button secondary")
+			</section>
+		</div>
+	}
+}
+
+templ signOut(class string) {
+	<form method="post" action={ appURL(ctx, "/auth/logout") } data-sign-out>
+		<input type="hidden" name="csrf_token" value={ accountFrom(ctx).CSRFToken }/>
+		<button class={ class } type="submit">Sign out</button>
+	</form>
+}

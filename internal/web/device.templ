@@ -30,7 +30,7 @@ templ DevicePage(meta PageMeta, view DetailView) {
 
 // deviceLive is the whole content of the page except the dialogs.
 templ deviceLive(view DetailView) {
-	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken } data-title={ view.Title() }>
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ accountFrom(ctx).CSRFToken } data-title={ view.Title() }>
 		// Stays in place while the page scrolls (app.css).
 		<div class="page-heading device-heading">
 			<div>

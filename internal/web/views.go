@@ -92,12 +92,10 @@ type Region struct {
 	Bridge BridgeView
 	// Revision lets the browser drop a region that is older than its own.
 	Revision string
-	// CSRFToken is sent with every action of the page.
-	CSRFToken string
 }
 
 func (h *handler) region(snapshot state.Snapshot) Region {
-	return Region{Bridge: newBridgeView(snapshot.Bridge), Revision: strconv.FormatUint(snapshot.Revision, 10), CSRFToken: h.csrfToken}
+	return Region{Bridge: newBridgeView(snapshot.Bridge), Revision: strconv.FormatUint(snapshot.Revision, 10)}
 }
 
 // DevicesView is the device list.

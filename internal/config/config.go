@@ -3,7 +3,7 @@
 
 // Package config reads and checks the configuration from the environment.
 //
-// The MQTT and BASE_PATH parts are taken from the Phylax Syslog Viewer
+// The MQTT, OIDC and BASE_PATH parts are taken from the Phylax Syslog Viewer
 // (github.com/Noschvie/phylax-syslog-service, viewer/internal/config, commit cf5f0f3).
 package config
 
@@ -42,6 +42,27 @@ type Config struct {
 	Topics tasmota.Topics
 	// KNX is the access to the Semantic KNX Gateway; nil without one.
 	KNX *KNXConfig
+	// OIDC is the sign-in with Keycloak; nil with AUTH_DISABLED=true.
+	OIDC *OIDCConfig
+}
+
+// OIDCConfig is the sign-in with Keycloak.
+type OIDCConfig struct {
+	// IssuerURL is the address of the realm as the browser sees it, e.g.
+	// https://keycloak.example.org/realms/home.
+	IssuerURL string
+	// InternalURL is the same realm as seen from the container; "" if the
+	// container reaches IssuerURL.
+	InternalURL            string
+	ClientID, ClientSecret string
+	// CallbackURL is the redirect URI registered in Keycloak; it ends in
+	// BasePath + "/auth/callback".
+	CallbackURL string
+	// CookieSecure limits the cookies to HTTPS.
+	CookieSecure bool
+	// RequiredRole is the client role of ClientID that grants access.
+	RequiredRole string
+	BasePath     string
 }
 
 // MQTTConfig is the connection to the MQTT broker.
@@ -71,12 +92,12 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg := Config{HTTPAddr: get("HTTP_ADDR", ":8090"), DataDir: get("DATA_DIR", "/data")}
 
-	if err := checkAuth(get); err != nil {
+	var err error
+	if cfg.BasePath, err = NormalizeBasePath(get("BASE_PATH", "")); err != nil {
 		return Config{}, err
 	}
 
-	var err error
-	if cfg.BasePath, err = NormalizeBasePath(get("BASE_PATH", "")); err != nil {
+	if cfg.OIDC, err = loadOIDC(get, cfg.BasePath); err != nil {
 		return Config{}, err
 	}
 
@@ -120,21 +141,61 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	return cfg, nil
 }
 
-// checkAuth makes running without sign-in an explicit decision, because this
-// application controls devices. The Keycloak sign-in itself follows in a
-// later phase; until then a configured issuer is an error, never ignored.
-func checkAuth(get func(name, fallback string) string) error {
+// loadOIDC returns nil if the sign-in is switched off. This application
+// controls devices, so running without sign-in needs AUTH_DISABLED=true; a
+// missing issuer alone is an error. AUTH_DISABLED=true wins over the OIDC
+// variables, so that they can stay while the sign-in is off.
+func loadOIDC(get func(name, fallback string) string, basePath string) (*OIDCConfig, error) {
 	disabled, err := strconv.ParseBool(get("AUTH_DISABLED", "false"))
 	if err != nil {
-		return fmt.Errorf("AUTH_DISABLED must be true or false, got %q", get("AUTH_DISABLED", ""))
+		return nil, fmt.Errorf("AUTH_DISABLED must be true or false, got %q", get("AUTH_DISABLED", ""))
 	}
-	if get("OIDC_ISSUER_URL", "") != "" {
-		return fmt.Errorf("OIDC_ISSUER_URL is set, but this version has no Keycloak sign-in yet: remove it and set AUTH_DISABLED=true, only in a trusted network")
+	if disabled {
+		return nil, nil
 	}
-	if !disabled {
-		return fmt.Errorf("this version has no sign-in yet: set AUTH_DISABLED=true to run it in a trusted network, where everyone who reaches the port can switch the devices")
+	cfg := OIDCConfig{
+		IssuerURL:    strings.TrimRight(get("OIDC_ISSUER_URL", ""), "/"),
+		InternalURL:  strings.TrimRight(get("OIDC_INTERNAL_URL", ""), "/"),
+		ClientID:     get("OIDC_CLIENT_ID", "tasmota-zigbee-web"),
+		ClientSecret: get("OIDC_CLIENT_SECRET", ""),
+		CallbackURL:  get("OIDC_CALLBACK_URL", ""),
+		RequiredRole: get("OIDC_REQUIRED_ROLE", "zigbee-admin"),
+		BasePath:     basePath,
 	}
-	return nil
+	if cfg.IssuerURL == "" {
+		return nil, fmt.Errorf("OIDC_ISSUER_URL is required for the sign-in with Keycloak; to run without sign-in in a trusted network, where everyone who reaches the port can switch the devices, set AUTH_DISABLED=true")
+	}
+	if cfg.ClientSecret == "" {
+		return nil, fmt.Errorf("OIDC_CLIENT_SECRET is required with OIDC_ISSUER_URL")
+	}
+	callbackPath := basePath + "/auth/callback"
+	if cfg.CallbackURL == "" {
+		return nil, fmt.Errorf("OIDC_CALLBACK_URL is required with OIDC_ISSUER_URL: the address of this application in the browser and %s", callbackPath)
+	}
+	// The values are not repeated in the errors: they could contain a password.
+	for _, address := range []struct{ name, value string }{
+		{"OIDC_ISSUER_URL", cfg.IssuerURL}, {"OIDC_INTERNAL_URL", cfg.InternalURL}, {"OIDC_CALLBACK_URL", cfg.CallbackURL},
+	} {
+		if address.value == "" {
+			continue
+		}
+		u, err := url.Parse(address.value)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("%s must be an http(s) URL without credentials and query", address.name)
+		}
+	}
+	// A wrong path or scheme would only show up as a failed sign-in.
+	callback, _ := url.Parse(cfg.CallbackURL)
+	if callback.Path != callbackPath {
+		return nil, fmt.Errorf("the path of OIDC_CALLBACK_URL must be %s (BASE_PATH and /auth/callback), got %q", callbackPath, callback.Path)
+	}
+	if cfg.CookieSecure, err = strconv.ParseBool(get("OIDC_COOKIE_SECURE", "true")); err != nil {
+		return nil, fmt.Errorf("OIDC_COOKIE_SECURE must be true or false, got %q", get("OIDC_COOKIE_SECURE", ""))
+	}
+	if cfg.CookieSecure && callback.Scheme == "http" {
+		return nil, fmt.Errorf("OIDC_CALLBACK_URL uses http, but browsers only keep the session cookie over HTTPS: use https, or OIDC_COOKIE_SECURE=false in a trusted network")
+	}
+	return &cfg, nil
 }
 
 // syslogAddress accepts a host name or address, with or without a port.

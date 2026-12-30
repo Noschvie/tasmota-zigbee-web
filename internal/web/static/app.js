@@ -437,6 +437,11 @@ document.addEventListener("click", (event) => {
 	document.addEventListener("htmx:configRequest", (event) => {
 		event.detail.parameters.csrf_token = region()?.dataset.csrf ?? "";
 	});
+	// After a new sign-in in another tab, only the region has the new token.
+	document.addEventListener("submit", (event) => {
+		const token = region()?.dataset.csrf;
+		if (token && event.target.matches("[data-sign-out]")) event.target.elements.csrf_token.value = token;
+	});
 	document.addEventListener("htmx:beforeRequest", (event) => {
 		requests++;
 		const control = event.detail.requestConfig?.triggeringEvent?.submitter ?? event.detail.elt;
@@ -484,6 +489,17 @@ document.addEventListener("click", (event) => {
 		source = null;
 	};
 
+	// The browser does not say why it was refused the stream. Without a session,
+	// the page is loaded again and shows the sign-in.
+	const checkSession = async () => {
+		try {
+			const { status } = await fetch(document.body.dataset.session, { cache: "no-store" });
+			if (status === 401 || status === 403) window.location.reload();
+		} catch {
+			// no connection: open() tries again
+		}
+	};
+
 	const open = () => {
 		const url = document.querySelector("[data-events]")?.dataset.events;
 		if (!url) return;
@@ -494,6 +510,7 @@ document.addEventListener("click", (event) => {
 			if (source?.readyState === EventSource.CLOSED) {
 				clearTimeout(timer);
 				timer = setTimeout(open, retryDelay);
+				checkSession();
 			}
 		});
 		source.addEventListener("snapshot", (event) => {

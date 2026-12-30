@@ -4,8 +4,9 @@ Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee B
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
 **Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes,
-groups with scenes, a map of the network, KNX group addresses and the removal of devices. There is no sign-in yet: run it **only in a trusted network**. Everyone who reaches the port
-can also remove devices.
+groups with scenes, a map of the network, KNX group addresses and the removal of devices. Users sign in with
+[Keycloak](#sign-in-keycloak). The sign-in can be switched off, but then everyone who reaches the port can also remove
+devices: do that **only in a trusted network**.
 
 Most functions have only been tested with a simulated bridge so far. The [roadmap](ROADMAP.md) shows what is
 confirmed with real hardware, what comes next and what is on hold.
@@ -26,7 +27,8 @@ All pages follow the bridge live.
 
 1. Create a dedicated MQTT user, e.g. `mosquitto_passwd <password file> tasmota-zigbee-web`, and reload Mosquitto. Its
    listener stays as it is.
-2. `cp .env.example .env`, then set `MQTT_BROKER`, `MQTT_PASSWORD` and `TASMOTA_TOPIC`.
+2. `cp .env.example .env`, then set `MQTT_BROKER`, `MQTT_PASSWORD` and `TASMOTA_TOPIC`, and either the variables of the
+   [sign-in](#sign-in-keycloak) or `AUTH_DISABLED=true`.
 3. `mkdir -p volumes/data`, owned by UID 1000, or set `USER_ID` and `GROUP_ID`.
 4. `docker compose up -d --build`, then open `http://<host>:8092/`.
 
@@ -36,7 +38,14 @@ If Mosquitto runs in a container, both need a common Docker network (see the end
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AUTH_DISABLED` | `false` | Must be `true`: confirms the operation without sign-in |
+| `AUTH_DISABLED` | `false` | `true` switches the sign-in off; the `OIDC_` variables are then ignored |
+| `OIDC_ISSUER_URL` | – | Required for the sign-in. Address of the Keycloak realm as the browser sees it, e.g. `https://keycloak.example.org/realms/home` |
+| `OIDC_INTERNAL_URL` | – | Optional. The same realm as the container reaches it, e.g. `http://keycloak:8080/realms/home` |
+| `OIDC_CLIENT_ID` | `tasmota-zigbee-web` | Client in Keycloak |
+| `OIDC_CLIENT_SECRET` | – | Required for the sign-in. Secret of the client |
+| `OIDC_CALLBACK_URL` | – | Required for the sign-in. Address of this application in the browser, with `BASE_PATH` and `/auth/callback` |
+| `OIDC_COOKIE_SECURE` | `true` | `false` allows the sign-in over plain HTTP |
+| `OIDC_REQUIRED_ROLE` | `zigbee-admin` | Client role that grants access |
 | `MQTT_BROKER` | – | Required. `mqtt://host:1883` or `mqtts://host:8883`; MQTT 5 (Mosquitto 1.6 or newer) |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | – | Login at the broker |
 | `MQTT_CLIENT_ID` | random | Must be unique at the broker |
@@ -72,6 +81,40 @@ server runs in a container on the same host, use the address of the host, not `l
 | `KNX telegram received` | Address, value and its meaning |
 | `command for KNX telegram given` | The resulting command for the device, and the milliseconds since the telegram. The device has not confirmed it yet |
 | `KNX status sent` | The reported state of the device was sent to KNX |
+
+## Sign-in (Keycloak)
+
+Every page, action and event stream needs a session of a user with the client role `zigbee-admin`. Who has it can use all
+functions. `/healthz` and the static files are open. A session lasts 8 hours and is kept in memory: a restart of the
+program, also for an update, signs everybody out. As long as the session in Keycloak lasts, signing in again takes one
+click. "Sign out" also ends the session in Keycloak. KNX works without a session.
+
+1. **Client:** in the realm, *Clients → Create client*, type *OpenID Connect*, client ID `tasmota-zigbee-web`. *Client
+   authentication* on, *Standard flow* on, *Direct access grants* off.
+2. **Addresses** of the client, for an application at `https://zigbee.example.org`:
+   - Valid redirect URIs: `https://zigbee.example.org/auth/callback`
+   - Valid post logout redirect URIs: `https://zigbee.example.org/`
+3. **Role:** tab *Roles* of the client, *Create role* `zigbee-admin`. Assign it to the users or to a group (*Role mapping →
+   Assign role → Filter by clients*).
+4. Keep the client scope `roles`, which is assigned by default: it writes the role into the access token.
+5. **`.env`:** the secret is in the tab *Credentials* of the client.
+
+   ```sh
+   AUTH_DISABLED=false
+   OIDC_ISSUER_URL=https://keycloak.example.org/realms/home
+   OIDC_CLIENT_SECRET=<secret>
+   OIDC_CALLBACK_URL=https://zigbee.example.org/auth/callback
+   ```
+
+6. `docker compose up -d`. The log says `sign-in with Keycloak`, or which variable is wrong.
+
+Without a reverse proxy, the address is e.g. `http://server.example.org:8092`, also in Keycloak, and
+`OIDC_COOKIE_SECURE=false` is needed, because browsers do not keep secure cookies from an `http` address. The password is
+only entered at Keycloak, but the session cookie then crosses the network unencrypted: do this only in a trusted network,
+and use HTTPS for access from outside.
+
+If Keycloak cannot be reached, nobody can sign in, but existing sessions continue. `AUTH_DISABLED=true` and a restart open
+the pages again; the other variables can stay.
 
 ## How commands work
 
@@ -207,6 +250,9 @@ go generate ./...          # after changes to *.templ
 go run ./e2e/simbridge 127.0.0.1:1883
 AUTH_DISABLED=true DATA_DIR=/tmp MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim go run ./cmd/tasmota-zigbee-web
 
+# with sign-in, but without Keycloak: simulated realm; it prints the variables, to use instead of AUTH_DISABLED
+go run ./e2e/simkeycloak 127.0.0.1:8081
+
 # without KNX: simulated gateway; it prints the variables, and "1/1/1 true" as input is a telegram
 go run ./e2e/simknx 127.0.0.1:3000
 ```
@@ -218,10 +264,11 @@ go run ./e2e/simknx 127.0.0.1:3000
 | `internal/state` | Last reported state of bridge and devices |
 | `internal/commands` | Queue, answers and timeouts; the only way to send a command |
 | `internal/knx` | Optional link between devices and KNX group addresses |
+| `internal/auth` | Sign-in with Keycloak and sessions |
 | `internal/syslog` | Optional copy of the log for a syslog server |
 | `internal/files` | Files with clusters, groups and KNX addresses |
 | `internal/live`, `internal/web` | Event stream, pages and actions |
-| `internal/simbridge`, `internal/simknx` | Simulated bridge and simulated KNX gateway for tests |
+| `internal/simbridge`, `internal/simknx`, `internal/simkeycloak` | Simulated bridge, KNX gateway and Keycloak for tests |
 
 ## Acknowledgements
 

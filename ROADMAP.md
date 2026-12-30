@@ -5,7 +5,7 @@ described in the [README](README.md).
 
 ## Done
 
-All functions below are tested against a simulated bridge and a simulated KNX gateway. "Confirmed" means that a function
+All functions below are tested against a simulated bridge, KNX gateway and Keycloak. "Confirmed" means that a function
 also worked with real hardware, so far one Tasmota bridge with one dimmable lamp, and one KNX bus with its gateway.
 
 | Function | Real hardware |
@@ -26,6 +26,7 @@ also worked with real hardware, so far one Tasmota bridge with one dimmable lamp
 | KNX: brightness when switched on | Not confirmed yet |
 | KNX: datapoints chosen from a list | Confirmed |
 | Sending the log to a syslog server | Confirmed |
+| Sign-in with Keycloak | Not confirmed yet |
 
 ## Next
 
@@ -35,7 +36,6 @@ also worked with real hardware, so far one Tasmota bridge with one dimmable lamp
 
 The order is not decided.
 
-- Sign-in with Keycloak. Until then, run the program only in a trusted network.
 - Automated browser tests, tests of reconnects and outages, and a first release with a version number.
 - Restricted rights (ACL) for the MQTT user.
 - JSON API for other programs.
