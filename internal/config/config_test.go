@@ -64,6 +64,8 @@ func TestInvalid(t *testing.T) {
 		"KNX without client":    {map[string]string{"KNX_GATEWAY_URL": "http://knx:3000"}, "KNX_CLIENT_ID and KNX_CLIENT_SECRET are required"},
 		"KNX without scheme":    {map[string]string{"KNX_GATEWAY_URL": "knx:3000"}, "KNX_GATEWAY_URL must be"},
 		"KNX with credentials":  {map[string]string{"KNX_GATEWAY_URL": "http://me:hidden@knx"}, "must not contain credentials"},
+		"syslog port":           {map[string]string{"SYSLOG_SERVER": "syslog:0"}, "SYSLOG_SERVER must be"},
+		"syslog URL":            {map[string]string{"SYSLOG_SERVER": "udp://syslog:514"}, "SYSLOG_SERVER must be"},
 		"log level":             {map[string]string{"LOG_LEVEL": "loud"}, "LOG_LEVEL"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -85,5 +87,16 @@ func TestKNXIsOptional(t *testing.T) {
 	cfg, err := load(map[string]string{"KNX_GATEWAY_URL": "https://knx.example/", "KNX_CLIENT_ID": "x", "KNX_CLIENT_SECRET": "y"})
 	if err != nil || cfg.KNX == nil || cfg.KNX.URL.JoinPath("oauth/access").String() != "https://knx.example/oauth/access" {
 		t.Errorf("KNX = %+v, %v", cfg.KNX, err)
+	}
+}
+
+func TestSyslogServer(t *testing.T) {
+	for server, want := range map[string]string{
+		"": "", "syslog": "syslog:514", "192.0.2.10": "192.0.2.10:514", "syslog:1514": "syslog:1514",
+		"2001:db8::1": "[2001:db8::1]:514", "[2001:db8::1]:1514": "[2001:db8::1]:1514",
+	} {
+		if cfg, err := load(map[string]string{"SYSLOG_SERVER": server}); err != nil || cfg.SyslogAddress != want {
+			t.Errorf("%q = %q, %v; want %q", server, cfg.SyslogAddress, err, want)
+		}
 	}
 }

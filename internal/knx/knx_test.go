@@ -194,6 +194,41 @@ func TestCommandsAndStatus(t *testing.T) {
 	}
 }
 
+// The debug log shows the way of a telegram: from the bus, to the lamp and back.
+func TestDebugLog(t *testing.T) {
+	var mu sync.Mutex
+	var out strings.Builder
+	f := start(t, Links{lamp: {Switch: At("1/1/1"), SwitchStatus: At("1/1/2"), Dimming: At("1/1/7")}}, func(m *Module, _ *simknx.Gateway) {
+		m.Logger = slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return out.Write(p)
+		}), &slog.HandlerOptions{Level: slog.LevelDebug}))
+	})
+	f.following(t, "1/1/1")
+	f.following(t, "1/1/7")
+	for _, step := range []struct {
+		address string
+		value   any
+		lines   []string
+	}{
+		{"1/1/1", true, []string{`msg="KNX telegram received" address=1/1/1 name=Switch dpt=1.001 value=true meaning=On`,
+			`msg="command for KNX telegram given" device=` + lamp + ` name=Lamp command=on afterMs=`,
+			`msg="KNX status sent" address=1/1/2 name="" value=On device=` + lamp}},
+		{"1/1/7", 9, []string{"value=9 meaning=Brighter", `command="brighter by up to 100 %"`}},
+		{"1/1/7", 8, []string{"value=8 meaning=Stop", `command="stop dimming"`}},
+	} {
+		f.gateway.Telegram(step.address, step.value)
+		for _, line := range step.lines {
+			f.eventually(t, line, func() bool { mu.Lock(); defer mu.Unlock(); return strings.Contains(out.String(), line) })
+		}
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
 func TestBrightnessWhenSwitchedOn(t *testing.T) {
 	link := full
 	link.OnBrightness = 20

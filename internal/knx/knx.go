@@ -566,6 +566,7 @@ func (m *Module) received(t telegram) {
 		// The start of dimming after its stop: the gateway does not guarantee
 		// the order, and a second connection may repeat it.
 		m.mu.Unlock()
+		m.Logger.Debug("late KNX telegram ignored", "address", t.address, "value", t.value, "timestamp", t.stamp)
 		return
 	}
 	a.stamp = t.stamp
@@ -614,8 +615,10 @@ func (m *Module) received(t telegram) {
 		}
 		m.pending[id] = r
 	}
-	problem := a.problem
+	problem, meaning, title := a.problem, a.value, a.point.Attributes.Title
 	m.mu.Unlock()
+	m.Logger.Debug("KNX telegram received", "address", t.address, "name", title, "dpt", t.dpt, "value", t.value,
+		"meaning", meaning, "timestamp", t.stamp)
 	if problem != "" {
 		m.Logger.Warn("KNX telegram not understood", "address", t.address, "error", problem)
 	}
@@ -682,19 +685,27 @@ func (m *Module) dim() {
 		}
 		m.mu.Unlock()
 		if d.percent == 0 {
-			m.finished(id, m.Commands.DimStop(id))
+			m.finished(id, "stop dimming", d.since, m.Commands.DimStop(id))
 		} else {
-			m.finished(id, m.Commands.Dim(id, d.up, d.percent))
+			command := fmt.Sprintf("darker by up to %d %%", d.percent)
+			if d.up {
+				command = fmt.Sprintf("brighter by up to %d %%", d.percent)
+			}
+			m.finished(id, command, d.since, m.Commands.Dim(id, d.up, d.percent))
 		}
 	}
 }
 
-// finished keeps why a telegram was not carried out.
-func (m *Module) finished(id string, err error) {
+// finished logs the command for a telegram and keeps why it was not carried
+// out. since is the time of the telegram.
+func (m *Module) finished(id, command string, since time.Time, err error) {
 	dropped := ""
 	if err != nil { // never later: nobody expects the lamp to change then
 		dropped = sentence(err)
 		m.Logger.Warn("KNX telegram not carried out", "device", id, "error", err.Error())
+	} else {
+		m.Logger.Debug("command for KNX telegram given", "device", id, "name", m.deviceName(id), "command", command,
+			"afterMs", time.Since(since).Milliseconds())
 	}
 	m.mu.Lock()
 	changed := m.dropped[id] != dropped
@@ -705,6 +716,11 @@ func (m *Module) finished(id string, err error) {
 	}
 }
 
+func (m *Module) deviceName(id string) string {
+	device, _, _ := m.State.Device(id)
+	return device.Name
+}
+
 // carryOut starts the commands for the last telegrams. A device that is busy
 // gets its command afterwards.
 func (m *Module) carryOut() {
@@ -713,6 +729,7 @@ func (m *Module) carryOut() {
 	pending := maps.Clone(m.pending)
 	m.mu.Unlock()
 	for id, r := range pending {
+		var command string
 		var err error
 		switch device, _, ok := m.State.Device(id); {
 		case !ok:
@@ -720,10 +737,13 @@ func (m *Module) carryOut() {
 		case device.Command.Phase == state.Running:
 			err = commands.ErrBusy
 		case !r.on:
+			command = "off"
 			err = m.Commands.Power(id, tasmota.PowerOff)
 		case r.percent > 0:
+			command = fmt.Sprintf("brightness %d %%", r.percent)
 			err = m.Commands.Dimmer(id, r.percent)
 		default:
+			command = "on"
 			err = m.Commands.Power(id, tasmota.PowerOn)
 		}
 		if errors.Is(err, commands.ErrBusy) && time.Since(r.since) < m.timing.maxWait {
@@ -734,7 +754,7 @@ func (m *Module) carryOut() {
 			delete(m.pending, id)
 		}
 		m.mu.Unlock()
-		m.finished(id, err)
+		m.finished(id, command, r.since, err)
 	}
 }
 
@@ -816,6 +836,8 @@ func (m *Module) sendValue(ctx context.Context, id string, link Link, name strin
 	m.mu.Unlock()
 	if err != nil {
 		m.Logger.Warn("KNX status not sent", "address", name, "error", err.Error())
+	} else {
+		m.Logger.Debug("KNX status sent", "address", name, "name", point.Attributes.Title, "value", shown, "device", id)
 	}
 	m.changed(id)
 	return err == nil

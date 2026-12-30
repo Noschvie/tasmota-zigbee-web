@@ -49,6 +49,7 @@ If Mosquitto runs in a container, both need a common Docker network (see the end
 | `HTTP_ADDR` | `:8090` | Listen address |
 | `BASE_PATH` | – | Path prefix behind a reverse proxy, e.g. `/zigbee` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `SYSLOG_SERVER` | – | Optional. Syslog server that also gets the log, e.g. `192.0.2.10` or `syslog:514` (UDP), see [Log](#log) |
 | `TZ` | `UTC` | Time zone of the log |
 
 The bridge must use the default message format. If one of the `SetOption` 4, 83, 89, 100, 101, 112, 118, 119, 120 or
@@ -56,6 +57,21 @@ The bridge must use the default message format. If one of the `SetOption` 4, 83,
 
 A reverse proxy must not buffer `/events` and needs a read timeout of more than 15 seconds there. `GET /healthz`
 answers `200` as long as the program runs, also without the broker.
+
+### Log
+
+The log goes to the standard output (`docker compose logs`). With `SYSLOG_SERVER` it is also sent to a syslog server such
+as the [Phylax Syslog Service](https://github.com/Noschvie/phylax-syslog-service), as RFC 5424 messages over UDP. They
+have the host name `tasmota-zigbee-web`, and the part of the program as tag: `knx`, `commands`, `mqtt` or `web`. If the
+server runs in a container on the same host, use the address of the host, not `localhost`.
+
+`LOG_LEVEL` applies to both. With `debug`, the tag `knx` shows the way of every telegram on a linked address:
+
+| Message | Meaning |
+|---|---|
+| `KNX telegram received` | Address, value and its meaning |
+| `command for KNX telegram given` | The resulting command for the device, and the milliseconds since the telegram. The device has not confirmed it yet |
+| `KNX status sent` | The reported state of the device was sent to KNX |
 
 ## How commands work
 
@@ -202,6 +218,7 @@ go run ./e2e/simknx 127.0.0.1:3000
 | `internal/state` | Last reported state of bridge and devices |
 | `internal/commands` | Queue, answers and timeouts; the only way to send a command |
 | `internal/knx` | Optional link between devices and KNX group addresses |
+| `internal/syslog` | Optional copy of the log for a syslog server |
 | `internal/files` | Files with clusters, groups and KNX addresses |
 | `internal/live`, `internal/web` | Event stream, pages and actions |
 | `internal/simbridge`, `internal/simknx` | Simulated bridge and simulated KNX gateway for tests |

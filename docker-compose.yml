@@ -27,6 +27,7 @@ services:
       - KNX_CLIENT_ID=${KNX_CLIENT_ID:-}
       - KNX_CLIENT_SECRET=${KNX_CLIENT_SECRET:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
+      - SYSLOG_SERVER=${SYSLOG_SERVER:-}
       - TZ=${TZ:-Europe/Vienna}
     volumes:
       - ./volumes/data:/data     # clusters, groups, KNX addresses; must belong to the user above

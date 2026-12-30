@@ -32,6 +32,9 @@ type Config struct {
 	// Location is the time zone (TZ) of displayed times.
 	Location *time.Location
 	LogLevel slog.Level
+	// SyslogAddress is host:port of a syslog server that also gets the log;
+	// "" without one.
+	SyslogAddress string
 	// DataDir is the directory of the cluster file, default "/data".
 	DataDir string
 	MQTT    MQTTConfig
@@ -85,6 +88,10 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("LOG_LEVEL must be debug, info, warn or error, got %q", level)
 	}
 
+	if cfg.SyslogAddress, err = syslogAddress(get("SYSLOG_SERVER", "")); err != nil {
+		return Config{}, err
+	}
+
 	if cfg.MQTT, err = loadMQTT(get); err != nil {
 		return Config{}, err
 	}
@@ -128,6 +135,23 @@ func checkAuth(get func(name, fallback string) string) error {
 		return fmt.Errorf("this version has no sign-in yet: set AUTH_DISABLED=true to run it in a trusted network, where everyone who reaches the port can switch the devices")
 	}
 	return nil
+}
+
+// syslogAddress accepts a host name or address, with or without a port.
+func syslogAddress(server string) (string, error) {
+	if server == "" {
+		return "", nil
+	}
+	host, port, err := net.SplitHostPort(server)
+	if err != nil { // no port
+		host, port = strings.Trim(server, "[]"), "514"
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 || host == "" || strings.ContainsAny(host, "/ ") ||
+		strings.Contains(host, ":") && net.ParseIP(host) == nil {
+		return "", fmt.Errorf("SYSLOG_SERVER must be a host name or address like 192.0.2.10 or syslog:514, got %q", server)
+	}
+	return net.JoinHostPort(host, port), nil
 }
 
 // loadMQTT accepts a host name or address in MQTT_BROKER (with MQTT_PORT) or
