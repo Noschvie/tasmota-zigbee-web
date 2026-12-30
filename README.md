@@ -146,7 +146,7 @@ device and show its state. The page of the device has a panel "KNX" for up to fi
 "Brightness when switched on" is optional: every telegram that switches on then sets this brightness, also if the lamp is
 on already. Without it, the lamp decides, usually for the last brightness. Switching on the pages is not affected.
 
-Dimming moves the brightness evenly, about five seconds from dark to bright, until the push button sends "stop". Brighter
+Dimming moves the brightness evenly, about ten seconds from dark to bright, until the push button sends "stop". Brighter
 also switches the lamp on; darker ends at the lowest brightness and does not switch it off. The lamp moves by itself, so a
 lost "stop" does no harm: it ends at the limit. The page and the brightness status show the new value after the movement.
 Set the push button to dimming with start and stop; step telegrams (like 12.5 %) move the brightness by that step.

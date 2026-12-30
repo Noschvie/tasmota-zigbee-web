@@ -94,9 +94,9 @@ func (r Receiver) Dimmer(percent int) Command {
 	return r.command("Send", map[string]any{"Dimmer": DimmerRaw(percent)})
 }
 
-// dimRate is how fast the brightness moves, in levels per second: about five
-// seconds from dark to bright, as usual for KNX push buttons.
-const dimRate = 50
+// dimRate is how fast the brightness moves, in levels per second: about ten
+// seconds from dark to bright, slow enough to stop at the wanted brightness.
+const dimRate = 25
 
 // Dim moves the brightness by some percent of the whole range, or with 100 to
 // the end of the range. It returns how long that takes at most. Moving up

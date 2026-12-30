@@ -16,10 +16,10 @@ func TestDim(t *testing.T) {
 		want     string
 		duration time.Duration
 	}{
-		{true, 100, "0008!05/0032", 5080 * time.Millisecond},
-		{false, 100, "0008!01/0132", 5080 * time.Millisecond},
-		{true, 50, "0008!06/007F1900", 2500 * time.Millisecond},
-		{false, 12, "0008!02/011E0600", 600 * time.Millisecond},
+		{true, 100, "0008!05/0019", 10160 * time.Millisecond},
+		{false, 100, "0008!01/0119", 10160 * time.Millisecond},
+		{true, 50, "0008!06/007F3200", 5000 * time.Millisecond},
+		{false, 12, "0008!02/011E0C00", 1200 * time.Millisecond},
 		{true, 1, "0008!06/00030100", 100 * time.Millisecond},
 	} {
 		command, duration := lamp.Dim(test.up, test.percent)
