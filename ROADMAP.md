@@ -6,7 +6,7 @@ described in the [README](README.md).
 ## Done
 
 All functions below are tested against a simulated bridge and a simulated KNX gateway. "Confirmed" means that a function
-also worked with real hardware, so far one Tasmota bridge with one dimmable lamp.
+also worked with real hardware, so far one Tasmota bridge with one dimmable lamp, and one KNX bus with its gateway.
 
 | Function | Real hardware |
 |---|---|
@@ -20,13 +20,16 @@ also worked with real hardware, so far one Tasmota bridge with one dimmable lamp
 | Groups and scenes | Not confirmed yet |
 | Reporting and bindings | Not confirmed yet |
 | Map of the network | Confirmed |
-| KNX: switch, brightness and their status, datapoints chosen from a list | Not confirmed yet |
-| KNX: dimming with a long key press (data type 3.007) | Not confirmed yet |
+| KNX: switching a lamp and sending its on/off status to the bus | Confirmed |
+| KNX: dimming with a long key press (data type 3.007) | Confirmed |
+| KNX: setting the brightness (data type 5.001) and sending its status to the bus | Not confirmed yet |
+| KNX: brightness when switched on | Not confirmed yet |
+| KNX: datapoints chosen from a list | Confirmed |
+| Sending the log to a syslog server | Confirmed |
 
 ## Next
 
-- Test the functions that are not confirmed yet with a real bridge, real devices and a real KNX bus, and fix what
-  differs from the simulation.
+- Test the functions that are not confirmed yet with real hardware, and fix what differs from the simulation.
 
 ## Later
 
