@@ -28,6 +28,7 @@ import (
 	"github.com/noschvie/tasmota-zigbee-web/internal/live"
 	"github.com/noschvie/tasmota-zigbee-web/internal/mqtt"
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
+	"github.com/noschvie/tasmota-zigbee-web/internal/syslog"
 	"github.com/noschvie/tasmota-zigbee-web/internal/web"
 )
 
@@ -59,7 +60,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+	var output slog.Handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: cfg.LogLevel,
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 			if a.Key == slog.TimeKey {
@@ -67,7 +68,13 @@ func run() error {
 			}
 			return a
 		},
-	}))
+	})
+	if cfg.SyslogAddress != "" {
+		sender := syslog.New(cfg.SyslogAddress, slog.New(output))
+		defer sender.Close(2 * time.Second)
+		output = slog.NewMultiHandler(output, sender.Handler(cfg.LogLevel, cfg.Location))
+	}
+	logger := slog.New(output)
 	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
