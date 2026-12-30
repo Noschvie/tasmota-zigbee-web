@@ -34,7 +34,7 @@ templ bridgeLine(bridge BridgeView) {
 // devicesLive is everything on the page that depends on the state (event
 // "snapshot").
 templ devicesLive(view DevicesView) {
-	<div id={ liveID } class="panel-region list" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+	<div id={ liveID } class="panel-region list" data-revision={ view.Revision } data-csrf={ accountFrom(ctx).CSRFToken }>
 		@bridgeNotices(view.Bridge)
 		<section class="panel table-panel" aria-label="Devices">
 			<p class="empty-hint">{ view.EmptyText() }</p>

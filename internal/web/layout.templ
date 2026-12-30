@@ -5,8 +5,8 @@ package web
 
 // Layout is the app shell of the Phylax Syslog Viewer (viewer/internal/web/
 // layout.templ, commit cf5f0f3): a sticky header with the top bar, the page
-// in <main> and the status bar. Sign-in follows in a later phase, so the
-// account menu only shows the "No sign-in" notice and the theme.
+// in <main> and the status bar. The pages of the sign-in have no Nav: they only
+// get the brand and the account menu, and no event stream.
 templ Layout(meta PageMeta, bridge BridgeView) {
 	<!DOCTYPE html>
 	<html lang="en" data-theme="light">
@@ -26,7 +26,12 @@ templ Layout(meta PageMeta, bridge BridgeView) {
 			<script src={ assetURL(ctx, meta.AssetVersion, "/static/htmx.min.js") } defer></script>
 			<script src={ assetURL(ctx, meta.AssetVersion, "/static/app.js") } defer></script>
 		</head>
-		<body data-events={ string(appURL(ctx, meta.Events)) }>
+		<body
+			if meta.Events != "" {
+				data-events={ string(appURL(ctx, meta.Events)) }
+				data-session={ string(appURL(ctx, sessionPath)) }
+			}
+		>
 			<a class="skip sr-only" href="#main">Skip to content</a>
 			<div class="app-shell fit-viewport">
 				<header class="top">
@@ -38,24 +43,25 @@ templ Layout(meta PageMeta, bridge BridgeView) {
 									<span class="brand-name">Tasmota Zigbee</span>
 								</a>
 							</span>
-							<nav class="tb-groups" aria-label="Main">
-								for _, item := range navItems {
-									@navLink(item, meta.Nav, "tb-group")
-								}
-							</nav>
+							if meta.Nav != "" {
+								<nav class="tb-groups" aria-label="Main">
+									for _, item := range navItems {
+										@navLink(item, meta.Nav, "tb-group")
+									}
+								</nav>
+							}
 							<span class="tb-fill"></span>
 							<details class="usermenu" data-menu>
-								<summary class="um-btn um-badge">
-									<span class="auth-badge open">No sign-in</span>
-									<span class="um-caret" aria-hidden="true">▼</span>
-								</summary>
+								@accountSummary(accountFrom(ctx))
 								<div class="um-menu">
-									@accountMenu()
+									@accountMenu(accountFrom(ctx))
 								</div>
 							</details>
 						</div>
 					</div>
-					@phoneHeader(meta)
+					if meta.Nav != "" {
+						@phoneHeader(meta, accountFrom(ctx))
+					}
 				</header>
 				<main id="main" tabindex="-1" class="main-content">
 					<div class="page-body">
@@ -63,16 +69,18 @@ templ Layout(meta PageMeta, bridge BridgeView) {
 						{ children... }
 					</div>
 				</main>
-				<footer class="status-bar" aria-label="Status">
-					@statusSegments(bridge)
-					<span class="status-version" title="tasmota-zigbee-web">{ meta.Version }</span>
-				</footer>
-				@navDrawer(meta)
-				<dialog id="account-sheet" class="sheet" aria-label="Account">
-					<div class="as-body">
-						@accountMenu()
-					</div>
-				</dialog>
+				if meta.Nav != "" {
+					<footer class="status-bar" aria-label="Status">
+						@statusSegments(bridge)
+						<span class="status-version" title="tasmota-zigbee-web">{ meta.Version }</span>
+					</footer>
+					@navDrawer(meta)
+					<dialog id="account-sheet" class="sheet" aria-label="Account">
+						<div class="as-body">
+							@accountMenu(accountFrom(ctx))
+						</div>
+					</dialog>
+				}
 			</div>
 		</body>
 	</html>
@@ -95,16 +103,49 @@ templ navLink(item NavItem, current, class string) {
 	}
 }
 
-templ accountMenu() {
-	<div class="um-who">
-		<div class="um-name">No sign-in</div>
-		<p class="um-text">Sign-in is switched off (<code>AUTH_DISABLED</code>): everyone who reaches this port can switch the devices. Use only in a trusted network.</p>
-	</div>
+// accountSummary is the button of the account menu: the user, the notice that
+// there is no sign-in, or, before the sign-in, only the theme.
+templ accountSummary(account Account) {
+	if !account.SignIn {
+		<summary class="um-btn um-badge">
+			<span class="auth-badge open">No sign-in</span>
+			<span class="um-caret" aria-hidden="true">▼</span>
+		</summary>
+	} else if account.Username != "" {
+		<summary class="um-btn" aria-label={ account.Label() }>
+			<span class="avatar" aria-hidden="true">{ account.Initial() }</span>
+			<span class="um-first">{ account.Username }</span>
+			<span class="um-caret" aria-hidden="true">▼</span>
+		</summary>
+	} else {
+		<summary class="um-btn um-plain">
+			<span>Theme</span>
+			<span class="um-caret" aria-hidden="true">▼</span>
+		</summary>
+	}
+}
+
+templ accountMenu(account Account) {
+	if !account.SignIn {
+		<div class="um-who">
+			<div class="um-name">No sign-in</div>
+			<p class="um-text">Sign-in is switched off (<code>AUTH_DISABLED</code>): everyone who reaches this port can switch the devices. Use only in a trusted network.</p>
+		</div>
+	} else if account.Username != "" {
+		<div class="um-who">
+			<div class="um-name">{ account.Username }</div>
+			<div class="um-role">{ account.Role }</div>
+		</div>
+	}
 	<div class="um-theme">
 		<span>Theme</span>
 		@themeSwitch()
 	</div>
 	<p class="um-note" data-theme-note>Auto follows your system</p>
+	if account.Username != "" {
+		<div class="um-rule"></div>
+		@signOut("um-item")
+	}
 }
 
 templ themeSwitch() {
@@ -116,11 +157,17 @@ templ themeSwitch() {
 }
 
 // phoneHeader replaces the top bar below 45rem when JavaScript runs (S-6a).
-templ phoneHeader(meta PageMeta) {
+templ phoneHeader(meta PageMeta, account Account) {
 	<div class="ph">
 		<button class="ph-btn ph-menu" type="button" data-dialog="nav-drawer" aria-label="Open navigation" aria-haspopup="dialog"><span class="burger" aria-hidden="true"><span></span><span></span><span></span></span></button>
 		<span class="ph-title">{ meta.Title }</span>
-		<button class="ph-btn ph-me" type="button" data-dialog="account-sheet" aria-haspopup="dialog" aria-label="Account: no sign-in"><span class="auth-badge open">No sign-in</span></button>
+		<button class="ph-btn ph-me" type="button" data-dialog="account-sheet" aria-haspopup="dialog" aria-label={ account.Label() }>
+			if account.SignIn {
+				<span class="avatar" aria-hidden="true">{ account.Initial() }</span>
+			} else {
+				<span class="auth-badge open">No sign-in</span>
+			}
+		</button>
 	</div>
 }
 
@@ -142,6 +189,9 @@ templ navDrawer(meta PageMeta) {
 					<span>Theme</span>
 					@themeSwitch()
 				</div>
+				if accountFrom(ctx).Username != "" {
+					@signOut("dr-item")
+				}
 			</div>
 		</div>
 	</dialog>

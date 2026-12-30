@@ -22,6 +22,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/noschvie/tasmota-zigbee-web/internal/auth"
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
 	"github.com/noschvie/tasmota-zigbee-web/internal/knx"
 	"github.com/noschvie/tasmota-zigbee-web/internal/live"
@@ -96,6 +97,8 @@ type Dependencies struct {
 	Live     *live.Hub
 	// KNX links devices with group addresses; nil without a KNX gateway.
 	KNX KNX
+	// Auth is the sign-in; nil if it is switched off.
+	Auth *auth.Service
 	// BasePath is the normalised BASE_PATH ("/zigbee", or "" at the root).
 	BasePath string
 	Version  string
@@ -107,8 +110,8 @@ type Dependencies struct {
 type handler struct {
 	Dependencies
 	assetVersion string
-	// csrfToken protects the actions. Without sign-in there are no sessions,
-	// so one token applies to all browsers: other sites cannot read it. It
+	// csrfToken protects the actions if the sign-in is switched off. Then there
+	// are no sessions, so one token applies to all browsers: other sites cannot read it. It
 	// changes with every start; open pages get the new one with the snapshot.
 	csrfToken string
 }
@@ -123,9 +126,19 @@ func NewHandler(deps Dependencies) http.Handler {
 	if err != nil {
 		panic(err)
 	}
+	// Only what is registered in public is available without a session.
+	public := http.NewServeMux()
+	public.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServerFS(static))))
+	public.HandleFunc("GET /healthz", h.healthz)
+	formAction := "'self'"
+	if h.Auth != nil {
+		h.authRoutes(public)
+		// Browsers apply form-action to the redirect after "Sign out" too.
+		formAction += " " + h.Auth.ProviderOrigin()
+	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServerFS(static))))
-	mux.HandleFunc("GET /healthz", h.healthz)
+	public.Handle("/", h.requireSession(mux))
+	mux.HandleFunc("GET "+sessionPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /events", h.events)
 	mux.HandleFunc("GET /{$}", h.devices)
 	mux.HandleFunc("GET /devices/{device}", h.device)
@@ -178,7 +191,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /map", h.readMap)
 	mux.HandleFunc("POST /pairing", h.permitJoin)
 	mux.HandleFunc("POST /refresh", h.refresh)
-	return securityHeaders(withBasePath(h.BasePath, mount(h.BasePath, mux, http.HandlerFunc(h.healthz))))
+	return securityHeaders(withBasePath(h.BasePath, mount(h.BasePath, public, http.HandlerFunc(h.healthz))), formAction)
 }
 
 // eventStream collects server-sent events and writes them with flush. The
@@ -252,12 +265,12 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, com
 // securityHeaders sets a strict Content Security Policy (no inline scripts or
 // styles; htmx indicator styles are disabled in the htmx-config meta tag) and
 // the usual hardening headers.
-func securityHeaders(next http.Handler) http.Handler {
+func securityHeaders(next http.Handler, formAction string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		header.Set("Content-Security-Policy",
 			"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "+
-				"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+				"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action "+formAction)
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "same-origin")
 		header.Set("X-Frame-Options", "DENY")

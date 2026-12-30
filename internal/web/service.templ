@@ -18,7 +18,7 @@ templ ServicePage(meta PageMeta, view ServiceView) {
 }
 
 templ serviceLive(view ServiceView) {
-	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ accountFrom(ctx).CSRFToken }>
 		@bridgeNotices(view.Bridge)
 		<div class={ "panel-grid", "service-panels", templ.KV("four", view.KNX != nil) }>
 			@tile("MQTT broker", view.Bridge.BrokerIndicator, view.Bridge.BrokerLabel) {

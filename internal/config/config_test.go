@@ -5,6 +5,7 @@ package config
 
 import (
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -50,7 +51,6 @@ func TestInvalid(t *testing.T) {
 	}{
 		"sign-in not decided":   {map[string]string{"AUTH_DISABLED": ""}, "AUTH_DISABLED=true"},
 		"sign-in not a boolean": {map[string]string{"AUTH_DISABLED": "maybe"}, "AUTH_DISABLED must be"},
-		"issuer without code":   {map[string]string{"OIDC_ISSUER_URL": "https://id.example/realms/x"}, "OIDC_ISSUER_URL is set"},
 		"no broker":             {map[string]string{"MQTT_BROKER": ""}, "MQTT_BROKER is required"},
 		"websocket broker":      {map[string]string{"MQTT_BROKER": "ws://mosquitto"}, "MQTT_BROKER must be"},
 		"credentials in URL":    {map[string]string{"MQTT_BROKER": "mqtt://me:hidden@mosquitto"}, "must not contain credentials"},
@@ -77,6 +77,46 @@ func TestInvalid(t *testing.T) {
 				t.Errorf("error repeats the password: %v", err)
 			}
 		})
+	}
+}
+
+func TestSignIn(t *testing.T) {
+	// valid is a complete configuration with the given changes.
+	valid := func(changes map[string]string) map[string]string {
+		env := map[string]string{"AUTH_DISABLED": "false", "OIDC_ISSUER_URL": "https://id.example/realms/home/", "OIDC_CLIENT_SECRET": "s",
+			"OIDC_CALLBACK_URL": "https://home.example/zigbee/auth/callback", "BASE_PATH": "/zigbee"}
+		maps.Copy(env, changes)
+		return env
+	}
+	cfg, err := load(valid(nil))
+	want := OIDCConfig{IssuerURL: "https://id.example/realms/home", ClientID: "tasmota-zigbee-web", ClientSecret: "s",
+		CallbackURL: "https://home.example/zigbee/auth/callback", CookieSecure: true, RequiredRole: "zigbee-admin", BasePath: "/zigbee"}
+	if err != nil || cfg.OIDC == nil || *cfg.OIDC != want {
+		t.Errorf("OIDC = %+v, %v", cfg.OIDC, err)
+	}
+	// Switched off explicitly, the other variables may stay.
+	if cfg, err := load(valid(map[string]string{"AUTH_DISABLED": "true"})); err != nil || cfg.OIDC != nil {
+		t.Errorf("AUTH_DISABLED: %+v, %v", cfg.OIDC, err)
+	}
+	if _, err := load(valid(map[string]string{"OIDC_CALLBACK_URL": "http://home.example/zigbee/auth/callback", "OIDC_COOKIE_SECURE": "false"})); err != nil {
+		t.Errorf("http: %v", err)
+	}
+	for name, test := range map[string]struct {
+		changes map[string]string
+		want    string
+	}{
+		"no issuer":        {map[string]string{"OIDC_ISSUER_URL": ""}, "AUTH_DISABLED=true"},
+		"no secret":        {map[string]string{"OIDC_CLIENT_SECRET": ""}, "OIDC_CLIENT_SECRET is required"},
+		"no callback":      {map[string]string{"OIDC_CALLBACK_URL": ""}, "OIDC_CALLBACK_URL is required"},
+		"issuer":           {map[string]string{"OIDC_ISSUER_URL": "id.example"}, "OIDC_ISSUER_URL must be"},
+		"credentials":      {map[string]string{"OIDC_INTERNAL_URL": "http://me:hidden@id"}, "OIDC_INTERNAL_URL must be"},
+		"callback path":    {map[string]string{"BASE_PATH": ""}, "must be /auth/callback"},
+		"cookie":           {map[string]string{"OIDC_COOKIE_SECURE": "maybe"}, "OIDC_COOKIE_SECURE must be"},
+		"cookie over http": {map[string]string{"OIDC_CALLBACK_URL": "http://home.example/zigbee/auth/callback"}, "OIDC_COOKIE_SECURE=false"},
+	} {
+		if _, err := load(valid(test.changes)); err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "hidden") {
+			t.Errorf("%s: error = %v, want %q", name, err, test.want)
+		}
 	}
 }
 

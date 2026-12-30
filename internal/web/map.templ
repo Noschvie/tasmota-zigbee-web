@@ -18,7 +18,7 @@ templ MapPage(meta PageMeta, view MapView) {
 }
 
 templ mapLive(view MapView) {
-	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ accountFrom(ctx).CSRFToken }>
 		@bridgeNotices(view.Bridge)
 		<section class="panel pairing" aria-label="Read the network">
 			<div>

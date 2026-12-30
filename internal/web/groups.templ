@@ -20,7 +20,7 @@ templ GroupsPage(meta PageMeta, view GroupsView) {
 }
 
 templ groupsLive(view GroupsView) {
-	<div id={ liveID } class="panel-region list" data-revision={ view.Revision } data-csrf={ view.CSRFToken }>
+	<div id={ liveID } class="panel-region list" data-revision={ view.Revision } data-csrf={ accountFrom(ctx).CSRFToken }>
 		<div class="page-heading">
 			<div>
 				<h1>Groups</h1>
@@ -209,7 +209,7 @@ templ memberFields(devices []MemberView) {
 }
 
 templ groupLive(view GroupDetailView) {
-	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ view.CSRFToken } data-title={ view.Group.Label }>
+	<div id={ liveID } class="panel-region" data-revision={ view.Revision } data-csrf={ accountFrom(ctx).CSRFToken } data-title={ view.Group.Label }>
 		<nav class="crumbs" aria-label="Breadcrumb">
 			<a id="crumb-groups" href={ appURL(ctx, "/groups") }>Groups</a>
 			<span class="crumb-separator" aria-hidden="true">/</span>

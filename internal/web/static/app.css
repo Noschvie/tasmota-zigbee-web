@@ -650,6 +650,25 @@ a.status-segment:focus-visible { outline: var(--focus-ring); outline-offset: var
 .status-version { padding-left: 16px; border-left: 1px solid var(--line); font-family: var(--font-mono), monospace; white-space: nowrap; }
 .app-shell:has(> .status-bar) .page-body { padding-bottom: calc(var(--sb-h) + 24px); }
 
+/* Sign-in and access denied: one block in the middle of the space under the
+   header. min-height, not height: with the iPad keyboard or a low window the
+   block then starts at the top and the page scrolls. */
+.auth-center {
+	display: grid;
+	min-height: calc(100vh - var(--header-h) - 36px);
+	align-content: center;
+	justify-content: center;
+	grid-template-columns: min(36rem, 100%);
+}
+@supports (min-height: 100dvh) {
+	.auth-center { min-height: calc(100dvh - var(--header-h) - 36px); }
+}
+.auth-center .auth-panel { margin-bottom: 0; }
+.auth-panel h2 { margin: 0 0 8px; }
+.auth-panel p { margin: 0 0 16px; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-body); }
+.auth-panel code { color: var(--ink); font-family: var(--font-mono), monospace; }
+.auth-panel form { margin: 0; }
+
 /* List pages (messages, live, hosts): the page keeps the window height, as in
    TasmoFleet. Header, heading, filters and pager stay in place; only the
    table scrolls, with a sticky header. Below 45rem the page scrolls. */

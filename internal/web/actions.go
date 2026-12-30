@@ -69,7 +69,7 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request, run func() error) 
 	if err := r.ParseForm(); err != nil {
 		return http.StatusBadRequest, "Invalid request."
 	}
-	if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf_token")), []byte(h.csrfToken)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf_token")), []byte(accountFrom(r.Context()).CSRFToken)) != 1 {
 		return http.StatusForbidden, "The page was out of date. Try again."
 	}
 	err := run()

@@ -65,7 +65,8 @@ func (h *handler) service(w http.ResponseWriter, r *http.Request) {
 
 // events is the event stream of one page. It starts with a snapshot, so a
 // page is up to date after every reconnect; afterwards it sends the current
-// state of what has changed.
+// state of what has changed. It ends with the session, at the latest with the
+// next heartbeat.
 func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("device")
 	var region func() templ.Component
@@ -152,7 +153,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		defer ticker.Stop()
 		numbers = ticker.C
 	}
-	for stream.flush() == nil {
+	for h.signedIn(r) && stream.flush() == nil {
 		select {
 		case <-r.Context().Done():
 			return
