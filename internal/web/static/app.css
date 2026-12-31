@@ -358,7 +358,8 @@ summary.um-badge, summary.um-plain { padding-left: 8px; }
 	cursor: pointer;
 }
 .tree-open-name { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dr-bridges { min-height: 0; flex: 1 1 auto; margin-top: 12px; padding-top: 12px; overflow: auto; border-top: 1px solid var(--line); }
+/* Positioned, otherwise its hidden texts make the drawer scroll as well. */
+.dr-bridges { position: relative; min-height: 180px; flex: 1 1 auto; margin-top: 12px; padding-top: 12px; overflow: auto; border-top: 1px solid var(--line); }
 .dr:has(> .dr-bridges) > nav { flex: none; }
 @media (min-width: 64rem) {
 	.app-shell:has(> .tree-side) { --tree-w: 264px; position: relative; }

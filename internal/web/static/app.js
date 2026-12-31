@@ -159,9 +159,9 @@ const showTree = (() => {
 		}
 		show(document);
 	});
-	// The device of the page can be far down.
+	// The device or the bridge of the page can be far down.
 	const side = document.querySelector("[data-tree-side]");
-	const current = side?.querySelector("[aria-current=page]");
+	const current = side?.querySelector("[aria-current=page]") ?? side?.querySelector("[aria-current]");
 	if (current) {
 		const below = current.getBoundingClientRect().bottom - side.getBoundingClientRect().bottom;
 		if (below > 0) side.scrollTop += below + side.clientHeight / 2;
