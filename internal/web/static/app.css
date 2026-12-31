@@ -836,7 +836,7 @@ a.device-name { color: var(--accent-fg); }
 .panel-heading + .empty-hint { padding-top: 0; }
 .card-value { font-size: var(--fs-word); font-weight: 600; letter-spacing: -.015em; }
 .tile-title { color: var(--muted); }
-.panel .tile-title { margin-bottom: 7px; font-size: var(--fs-meta); font-weight: 500; }
+.panel .tile-title { font-size: var(--fs-meta); font-weight: 500; }
 .field-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 16px; margin: 12px 0 0; font-size: var(--fs-meta); }
 .field-list dt { color: var(--muted); }
 .field-list dd { margin: 0; color: var(--ink); font-family: var(--font-mono), monospace; overflow-wrap: anywhere; }
@@ -980,8 +980,14 @@ a.device-name { color: var(--accent-fg); }
 .pairing > div:first-child { flex: 1 1 280px; }
 .pairing .hint { margin-top: 4px; }
 .countdown { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.panel-grid.service-panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.panel-grid.service-panels.four { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
+/* Two tiles side by side, on a phone one; a third one takes the whole line. */
+.service-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin-bottom: 13px; }
+.service-panels > .panel { min-width: 0; margin: 0; padding: 12px 17px; }
+.service-panels > .panel:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.tile-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.tile-head .card-value { font-size: var(--fs-body); }
+.service-panels .field-list { gap: 3px 16px; margin-top: 8px; }
+@media (max-width: 44.99rem) { .service-panels { grid-template-columns: minmax(0, 1fr); } }
 
 dialog.dialog {
 	width: min(460px, calc(100vw - 32px));
@@ -1054,7 +1060,7 @@ dialog.dialog::backdrop { background: var(--backdrop); }
 	.device-details .field-list { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
 }
 @media (max-width: 56.25rem) {
-	.panel-grid, .panel-grid.service-panels, .panel-grid.service-panels.four { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+	.panel-grid { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
 }
 @media (max-width: 56.25rem) {
 	.col-read { display: none; }
