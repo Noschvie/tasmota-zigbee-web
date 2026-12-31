@@ -207,6 +207,7 @@ type datapoint struct {
 		Title string `json:"title"`
 	} `json:"attributes"`
 	Meta struct {
+		ETS string `json:"datapointId"`
 		GA  string `json:"ga"`
 		DPT string `json:"dpt"`
 	} `json:"meta"`
@@ -331,6 +332,7 @@ func (s *session) read() {
 					Timestamp string `json:"timestamp"`
 				} `json:"attributes"`
 				Meta struct {
+					ETS string `json:"datapointId"`
 					GA  string `json:"ga"`
 					DPT string `json:"dpt"`
 				} `json:"meta"`

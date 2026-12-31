@@ -22,6 +22,9 @@ type Ref struct {
 	// Datapoint is the ID in the gateway. It is "" until the gateway was asked
 	// for the address.
 	Datapoint string `json:"datapoint,omitempty"`
+	// ETS is the ID in the ETS export ("GA-417"). It is only there for people
+	// who read the file.
+	ETS string `json:"etsId,omitempty"`
 	// Address is the last known group address ("1/2/3"); "" is no reference.
 	Address string `json:"address"`
 }

@@ -98,7 +98,7 @@ func TestKNX(t *testing.T) {
 		if got, err := KNX(dir).Load(); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("loaded %v, %v, want %v", got, err, want)
 		}
-		want = knx.Links{"0x000D6F00AABBCCDD": {Switch: knx.Ref{Datapoint: "id", Address: "1/1/1"}}}
+		want = knx.Links{"0x000D6F00AABBCCDD": {Switch: knx.Ref{Datapoint: "id", ETS: "GA-417", Address: "1/1/1"}}}
 		if err := KNX(dir).Save(want); err != nil {
 			t.Fatal(err)
 		}
