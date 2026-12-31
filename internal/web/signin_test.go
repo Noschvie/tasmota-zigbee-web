@@ -49,7 +49,7 @@ func signInSite(t *testing.T) site {
 	store.UpdateBridge(func(b *state.Bridge) { b.BrokerConnected, b.Presence, b.Ready = true, state.Online, true })
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: lamp, Name: "Lamp", Power: ptr(true)})
 	commands := &fakeCommands{}
-	app.Config.Handler = NewHandler(Dependencies{State: store, Commands: commands, Live: hub, BasePath: "/zigbee", Version: "test",
+	app.Config.Handler = NewHandler(Dependencies{Bridges: []Bridge{{State: store, Commands: commands, Live: hub}}, BasePath: "/zigbee", Version: "test",
 		Logger: slog.New(slog.DiscardHandler), Auth: auth.New(config.OIDCConfig{
 			IssuerURL: realm.Issuer, ClientID: simkeycloak.ClientID, ClientSecret: simkeycloak.ClientSecret,
 			CallbackURL: app.URL + "/zigbee/auth/callback", RequiredRole: simkeycloak.Role, BasePath: "/zigbee",
@@ -252,7 +252,7 @@ func TestEventsEndWithTheSession(t *testing.T) {
 }
 
 func TestKeycloakNotReachable(t *testing.T) {
-	handler := NewHandler(Dependencies{Logger: slog.New(slog.DiscardHandler), Commands: &fakeCommands{}, Auth: auth.New(config.OIDCConfig{
+	handler := NewHandler(Dependencies{Logger: slog.New(slog.DiscardHandler), Bridges: []Bridge{{Commands: &fakeCommands{}}}, Auth: auth.New(config.OIDCConfig{
 		IssuerURL: "http://127.0.0.1:1/realms/x", ClientID: "c", ClientSecret: "s", CallbackURL: "http://app.example/auth/callback"})})
 	w := get(handler, "/auth/login?next=/service")
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "not reachable") || !strings.Contains(w.Body.String(), "next=%2Fservice") {

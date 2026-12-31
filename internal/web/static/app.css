@@ -309,6 +309,23 @@ summary.um-badge, summary.um-plain { padding-left: 8px; }
 	.seg button[aria-pressed="true"]:hover { background: var(--surface-3); }
 }
 
+/* Menu with the bridges, only if there are several */
+.bm-name { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bridgemenu .um-menu { width: 320px; max-height: calc(100dvh - 80px); overflow: auto; }
+/* A tablet in portrait has no room for the menu and the brand name. */
+@media (min-width: 45rem) and (max-width: 63.99rem) {
+	.tb-in:has(.bridgemenu) { gap: 12px; }
+	.tb-in:has(.bridgemenu) .brand-name { display: none; }
+}
+.bridge-list { display: flex; flex-direction: column; gap: 2px; }
+.bridge-list .um-item { gap: 9px; flex: none; }
+.bridge-list .um-item[aria-current] { background: var(--accent-soft); color: var(--accent-fg); font-weight: 500; }
+.bl-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-state { flex: none; color: var(--muted); font-size: var(--fs-small); }
+.dr-bridges { flex: none; max-height: 40%; margin-top: 12px; padding-top: 12px; overflow: auto; border-top: 1px solid var(--line); }
+.dr-label { padding: 0 10px 6px; color: var(--muted); font-size: var(--fs-small); font-weight: 500; }
+.dr-bridges .um-item { height: 44px; border-radius: 8px; font-size: var(--fs-base); }
+
 /* Phone header, navigation drawer and account sheet (S-6a), ported from
    TasmoFleet (commit 7431709). Only with JavaScript (html.js, theme.js);
    without it the top bar keeps the pages in a row that scrolls sideways. */
@@ -331,6 +348,7 @@ summary.um-badge, summary.um-plain { padding-left: 8px; }
 .burger { display: flex; flex-direction: column; gap: 4px; }
 .burger > span { width: 18px; height: 2px; border-radius: 999px; background: currentColor; }
 .ph-title { min-width: 0; flex: 1; overflow: hidden; font-size: var(--fs-title-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ph-bridge { display: block; overflow: hidden; color: var(--muted); font-size: var(--fs-small); font-weight: 400; text-overflow: ellipsis; }
 .ph-me .avatar { width: 30px; height: 30px; }
 @media (max-width: 44.99rem) {
 	html.js { --header-h: 57px; } /* phone bar 56 px and the hairline */

@@ -122,7 +122,7 @@ func TestMapPage(t *testing.T) {
 // Reports of values do not send the map again, new names do.
 func TestMapChanged(t *testing.T) {
 	_, store, _, _ := setup(t, "")
-	h := &handler{Dependencies: Dependencies{State: store}}
+	h := &handler{Bridge: Bridge{State: store}}
 	store.EndMap([]state.NeighborTable{{ID: tasmota.Coordinator, Neighbors: []state.Neighbor{{ID: lamp, Quality: 100}}}}, "")
 	h.Location = store.NetworkMap().ReadAt.Location()
 	changed := h.mapChanged()

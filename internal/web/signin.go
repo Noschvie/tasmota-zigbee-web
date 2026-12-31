@@ -95,7 +95,7 @@ func (h *handler) requireSession(next http.Handler) http.Handler {
 		case r.Header.Get("HX-Request") == "true":
 			w.Header().Set("HX-Refresh", "true")
 			w.WriteHeader(status)
-		case r.URL.Path == "/events" || r.URL.Path == sessionPath:
+		case strings.HasSuffix(r.URL.Path, "/events") || r.URL.Path == sessionPath:
 			w.WriteHeader(status)
 		case session != nil:
 			h.render(w, r, status, ForbiddenPage(h.signInMeta("Access denied"), ForbiddenView{
@@ -173,7 +173,7 @@ func (h *handler) callback(w http.ResponseWriter, r *http.Request) {
 	h.Auth.Drop(r)
 	h.Logger.Info("signed in", "user", session.Username, "authorized", session.Authorized)
 	http.SetCookie(w, h.Auth.Cookie(sessionID, session.ExpiresAt))
-	http.Redirect(w, r, string(appURL(r.Context(), next)), http.StatusSeeOther)
+	http.Redirect(w, r, string(siteURL(r.Context(), next)), http.StatusSeeOther)
 }
 
 func (h *handler) logout(w http.ResponseWriter, r *http.Request) {

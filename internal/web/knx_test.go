@@ -52,7 +52,7 @@ func TestWithoutKNX(t *testing.T) {
 func TestKNX(t *testing.T) {
 	_, store, fake, hub := setup(t, "")
 	module := &fakeKNX{status: knx.Status{Problem: "Gateway gone."}}
-	handler := NewHandler(Dependencies{State: store, Commands: fake, Live: hub, KNX: module, Logger: slog.New(slog.DiscardHandler)})
+	handler := NewHandler(Dependencies{Bridges: []Bridge{{State: store, Commands: fake, Live: hub, KNX: module}}, Logger: slog.New(slog.DiscardHandler)})
 
 	page := get(handler, lampPath).Body.String()
 	contains(t, page, `aria-label="KNX"`, "Not linked", `id="knx-dialog"`)
@@ -110,7 +110,7 @@ func TestKNXDatapoints(t *testing.T) {
 	module := &fakeKNX{points: []knx.Datapoint{
 		{Address: "1/1/1", Title: "<b>Button</b>", Type: "1.001"}, {Address: "1/1/3", Title: "Level", Type: "5.001"}, {Address: "1/1/7", Title: "Untyped"},
 		{Address: "1/1/8", Title: "Long press", Type: "3.007"}}}
-	handler := NewHandler(Dependencies{State: store, Commands: fake, Live: hub, KNX: module, Logger: slog.New(slog.DiscardHandler)})
+	handler := NewHandler(Dependencies{Bridges: []Bridge{{State: store, Commands: fake, Live: hub, KNX: module}}, Logger: slog.New(slog.DiscardHandler)})
 
 	list := get(handler, "/knx/datapoints?use=switch&q=a+b").Body.String()
 	contains(t, list, `data-address="1/1/1"`, "&lt;b&gt;Button&lt;/b&gt;", `data-address="1/1/7"`, "No data type", "another data type: 2.")

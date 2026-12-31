@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Noschvie
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Command simbridge runs an MQTT broker with a simulated Zigbee bridge for
+// Command simbridge runs an MQTT broker with two simulated Zigbee bridges for
 // development without hardware: simbridge [address] (default 127.0.0.1:1883).
 package main
 
@@ -79,9 +79,19 @@ func main() {
 			LinkQuality: 120, Power: &dark, Dimmer: &dim,
 			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0006", "0x0008"}, Output: []string{}}}})
 	}
-	fmt.Printf("simulated bridge tasmota_sim on mqtt://%s\n", bridge.Address())
+	dark := 0
+	second, err := bridge.Another("tasmota_sim2",
+		simbridge.Device{Short: "0xE1A7", IEEE: "0x000D6F00AABBDD01", Name: "Garage light", Model: "Dimmable bulb", Manufacturer: "Example",
+			Power: &dark, Dimmer: &level, LinkQuality: 105, Config: []string{"L01.1"},
+			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0004", "0x0005", "0x0006", "0x0008"}, Output: []string{}}}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	second.SetOption("DeviceName", "Zigbee Bridge Garage")
+	second.Delay = bridge.Delay
+	fmt.Printf("simulated bridges tasmota_sim and tasmota_sim2 on mqtt://%s\n", bridge.Address())
 
-	// SIGUSR1 and SIGUSR2 take the bridge offline and online again.
+	// SIGUSR1 and SIGUSR2 take the first bridge offline and online again.
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2)
 	for s := range signals {

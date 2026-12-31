@@ -7,6 +7,7 @@
 package knx
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -50,8 +51,31 @@ type Link struct {
 	OnBrightness int `json:"onBrightness,omitempty"`
 }
 
-// Links are the links by IEEE address of the device.
+// Links are the links of the devices of one bridge by IEEE address.
 type Links map[string]Link
+
+// device is a device of one of the bridges. The IEEE address alone is not
+// enough: a device that has moved to another bridge can still be known to the
+// old one.
+type device struct{ bridge, id string }
+
+func (d device) compare(other device) int {
+	return cmp.Or(strings.Compare(d.bridge, other.bridge), strings.Compare(d.id, other.id))
+}
+
+// links are the links of all bridges.
+type links map[device]Link
+
+// of returns the links of one bridge.
+func (ls links) of(bridge string) Links {
+	found := Links{}
+	for d, link := range ls {
+		if d.bridge == bridge {
+			found[d.id] = link
+		}
+	}
+	return found
+}
 
 // refs are the used references of a link; they can be changed.
 func (l *Link) refs() []*Ref {
@@ -120,7 +144,7 @@ func (l Link) normalize() (Link, error) {
 // fit. Several devices can follow the same command. But a status needs its own
 // address: if it were a command as well, one device would switch the others,
 // or two devices would switch each other forever.
-func (ls Links) conflict(id string, link Link) (address, other string) {
+func (ls links) conflict(id device, link Link) (address string, other device) {
 	for otherID, l := range ls {
 		if otherID == id {
 			continue
@@ -136,5 +160,5 @@ func (ls Links) conflict(id string, link Link) (address, other string) {
 			}
 		}
 	}
-	return "", ""
+	return "", device{}
 }

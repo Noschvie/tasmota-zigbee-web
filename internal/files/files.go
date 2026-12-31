@@ -3,7 +3,8 @@
 
 // Package files keeps in JSON files what the bridge does not store: the
 // clusters of the devices, which it reports only while pairing and on a probe,
-// the groups with their names and scenes, and the KNX group addresses.
+// the groups with their names and scenes, and the KNX group addresses. Every
+// bridge has a directory of its own with the name of its topic.
 package files
 
 import (
@@ -38,6 +39,33 @@ func Groups(dir string) File[state.GroupTable] {
 // KNX is the file with the group addresses by IEEE address.
 func KNX(dir string) File[knx.Links] {
 	return File[knx.Links]{filepath.Join(dir, "knx.json"), "links"}
+}
+
+// Bridge returns the directory of a bridge below dir and creates it.
+func Bridge(dir, topic string) (string, error) {
+	path := filepath.Join(dir, topic)
+	return path, os.MkdirAll(path, 0o750)
+}
+
+// Adopt moves the files of older versions, which knew only one bridge, from
+// dir to the directory of this bridge. Files that are there already stay.
+func Adopt(dir, bridgeDir string) (moved []string, err error) {
+	for _, name := range []string{"clusters.json", "groups.json", "knx.json"} {
+		from, to := filepath.Join(dir, name), filepath.Join(bridgeDir, name)
+		if _, missing := os.Lstat(from); errors.Is(missing, fs.ErrNotExist) {
+			continue
+		}
+		if _, missing := os.Lstat(to); !errors.Is(missing, fs.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("%s is not used, because %s exists", from, to))
+			continue
+		}
+		if failed := os.Rename(from, to); failed != nil {
+			err = errors.Join(err, failed)
+			continue
+		}
+		moved = append(moved, name)
+	}
+	return moved, err
 }
 
 // Check reports whether files can be saved in dir, which must exist.

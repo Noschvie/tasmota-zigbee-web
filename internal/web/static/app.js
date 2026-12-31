@@ -524,6 +524,15 @@ document.addEventListener("click", (event) => {
 			const element = parse(event.data);
 			if (segments && element) segments.replaceWith(element);
 		});
+		source.addEventListener("bridges", (event) => {
+			const element = parse(event.data);
+			if (!element) return;
+			// Unchanged, a list stays: its links keep the focus.
+			for (const list of document.querySelectorAll("[data-bridge-list]")) {
+				if (!list.isEqualNode(element)) list.replaceWith(element.cloneNode(true));
+			}
+			for (const name of document.querySelectorAll("[data-bridge-current]")) name.textContent = element.dataset.current;
+		});
 		source.addEventListener("bridge-line", (event) => {
 			const line = document.getElementById("bridge-line");
 			const element = parse(event.data);

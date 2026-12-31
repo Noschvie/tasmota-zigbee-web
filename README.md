@@ -1,6 +1,6 @@
 # tasmota-zigbee-web
 
-Web interface for the Zigbee devices of a Tasmota bridge, e.g. a SONOFF Zigbee Bridge Pro. It needs neither
+Web interface for the Zigbee devices of one or more Tasmota bridges, e.g. a SONOFF Zigbee Bridge Pro. It needs neither
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
 **Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes,
@@ -49,10 +49,10 @@ If Mosquitto runs in a container, both need a common Docker network (see the end
 | `MQTT_BROKER` | – | Required. `mqtt://host:1883` or `mqtts://host:8883`; MQTT 5 (Mosquitto 1.6 or newer) |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | – | Login at the broker |
 | `MQTT_CLIENT_ID` | random | Must be unique at the broker |
-| `TASMOTA_TOPIC` | – | Required. Topic of the bridge |
-| `TASMOTA_FULL_TOPIC` | `%prefix%/%topic%/` | `FullTopic` of the bridge |
-| `TASMOTA_PREFIXES` | `cmnd,stat,tele` | `Prefix1` to `Prefix3` of the bridge |
-| `DATA_DIR` | `/data` | Directory for `clusters.json`, `groups.json` and `knx.json`; must be writable |
+| `TASMOTA_TOPIC` | – | Required. Topic of the bridge, or several separated by commas, see [Several bridges](#several-bridges) |
+| `TASMOTA_FULL_TOPIC` | `%prefix%/%topic%/` | `FullTopic` of the bridges |
+| `TASMOTA_PREFIXES` | `cmnd,stat,tele` | `Prefix1` to `Prefix3` of the bridges |
+| `DATA_DIR` | `/data` | Directory for the files; must be writable. Each bridge has a subdirectory with the name of its topic for `clusters.json`, `groups.json` and `knx.json` |
 | `KNX_GATEWAY_URL` | – | Optional. Address of the KNX gateway without `/api/v2`, e.g. `http://knx-gateway:3000`; turns KNX on |
 | `KNX_CLIENT_ID`, `KNX_CLIENT_SECRET` | – | OAuth client of the KNX gateway; required with `KNX_GATEWAY_URL` |
 | `HTTP_ADDR` | `:8090` | Listen address |
@@ -66,6 +66,25 @@ The bridge must use the default message format. If one of the `SetOption` 4, 83,
 
 A reverse proxy must not buffer `/events` and needs a read timeout of more than 15 seconds there. `GET /healthz`
 answers `200` as long as the program runs, also without the broker.
+
+### Several bridges
+
+```sh
+TASMOTA_TOPIC=tasmota_A1B2C3,tasmota_D4E5F6
+```
+
+All bridges use the same MQTT broker, `FullTopic` and prefixes. Each has a Zigbee network of its own, so every page shows
+one bridge: its devices, groups, map, pairing and commands. A menu in the header, on a phone in the navigation, changes
+the bridge and shows which ones are online. The addresses then contain the topic (`/bridges/tasmota_A1B2C3/`); others
+lead to the first bridge of the list. With one bridge there is neither a menu nor a longer address.
+
+KNX uses one connection for all bridges. One group address can switch devices of several bridges.
+
+- **Update:** older versions kept the files directly in `DATA_DIR`. The first start moves them to the subdirectory of the
+  first bridge in the list, so keep the existing bridge in the first place then. To go back to an older version, move them
+  back.
+- **New topic:** if you change the topic of a bridge, stop the program and rename its subdirectory as well. Otherwise the
+  bridge starts without its groups, clusters and KNX links.
 
 ### Log
 
@@ -246,9 +265,9 @@ that was asleep or without power does not get the message and can appear again; 
 go test -race ./...
 go generate ./...          # after changes to *.templ
 
-# without hardware: MQTT broker with a simulated bridge
+# without hardware: MQTT broker with two simulated bridges, tasmota_sim and tasmota_sim2
 go run ./e2e/simbridge 127.0.0.1:1883
-AUTH_DISABLED=true DATA_DIR=/tmp MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim go run ./cmd/tasmota-zigbee-web
+AUTH_DISABLED=true DATA_DIR=/tmp MQTT_BROKER=127.0.0.1 TASMOTA_TOPIC=tasmota_sim,tasmota_sim2 go run ./cmd/tasmota-zigbee-web
 
 # with sign-in, but without Keycloak: simulated realm; it prints the variables, to use instead of AUTH_DISABLED
 go run ./e2e/simkeycloak 127.0.0.1:8081

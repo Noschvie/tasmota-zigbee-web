@@ -14,7 +14,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
+	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -57,8 +60,22 @@ type State struct {
 	Since  time.Time // start of the phase
 	// Error is why the broker is not connected.
 	Error string
-	// SubscribeError is why the subscription of this connection failed.
-	SubscribeError string
+	// SubscribeErrors are why subscriptions of this connection failed, by
+	// filter. The map is replaced, never changed.
+	SubscribeErrors map[string]string
+}
+
+// Problem is why nothing arrives for the filters, "" if it does.
+func (s State) Problem(filters []string) string {
+	if s.Error != "" {
+		return s.Error
+	}
+	for _, filter := range filters {
+		if reason := s.SubscribeErrors[filter]; reason != "" {
+			return reason
+		}
+	}
+	return ""
 }
 
 // Client is the connection to one broker.
@@ -101,7 +118,7 @@ func (c *Client) update(change func(*State)) {
 	change(&c.state)
 	after := c.state
 	c.mu.Unlock()
-	if after != before {
+	if !reflect.DeepEqual(after, before) {
 		c.onChange(after)
 	}
 }
@@ -117,7 +134,7 @@ func (c *Client) setPhase(phase Phase, reason string) {
 		if reason != "" || phase == Connected {
 			s.Error = reason
 		}
-		s.SubscribeError = ""
+		s.SubscribeErrors = nil
 	})
 }
 
@@ -125,12 +142,12 @@ func (c *Client) setError(reason string) {
 	c.update(func(s *State) { s.Error = reason })
 }
 
-// setSubscribeError records a failed subscription of the connection that
+// setSubscribeErrors records the failed subscriptions of the connection that
 // started at since; the late error of an earlier connection is ignored.
-func (c *Client) setSubscribeError(since time.Time, reason string) {
+func (c *Client) setSubscribeErrors(since time.Time, reasons map[string]string) {
 	c.update(func(s *State) {
 		if s.Phase == Connected && s.Since.Equal(since) {
-			s.SubscribeError = reason
+			s.SubscribeErrors = reasons
 		}
 	})
 }
@@ -226,8 +243,18 @@ func (c *Client) subscribe(ctx context.Context, cm *autopaho.ConnectionManager, 
 	for i, filter := range filters {
 		subscriptions[i] = paho.SubscribeOptions{Topic: filter}
 	}
-	if _, err := cm.Subscribe(ctx, &paho.Subscribe{Subscriptions: subscriptions}); err != nil && ctx.Err() != context.Canceled {
-		c.setSubscribeError(since, err.Error())
-		c.logger.Error("MQTT subscribe failed", "filters", filters, "error", err.Error())
+	answer, err := cm.Subscribe(ctx, &paho.Subscribe{Subscriptions: subscriptions})
+	if err == nil || ctx.Err() == context.Canceled {
+		return
 	}
+	reasons := map[string]string{}
+	for i, filter := range filters {
+		if answer == nil || len(answer.Reasons) != len(filters) {
+			reasons[filter] = err.Error()
+		} else if code := answer.Reasons[i]; code >= 0x80 { // the others work
+			reasons[filter] = fmt.Sprintf("%s refused (reason code %d)", filter, code)
+		}
+	}
+	c.setSubscribeErrors(since, reasons)
+	c.logger.Error("MQTT subscribe failed", "filters", slices.Sorted(maps.Keys(reasons)), "error", err.Error())
 }

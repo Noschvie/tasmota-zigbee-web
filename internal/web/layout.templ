@@ -17,8 +17,8 @@ templ Layout(meta PageMeta, bridge BridgeView) {
 			// Error answers are rows or regions with an explanation, so htmx swaps them too.
 			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"400|403|404|409|503","swap":true,"error":true},{"code":"...","swap":false,"error":true}]}'/>
 			<title>{ meta.Title } · Tasmota Zigbee</title>
-			<link rel="preload" href={ appURL(ctx, "/static/geist-latin.woff2") } as="font" type="font/woff2" crossorigin/>
-			<link rel="preload" href={ appURL(ctx, "/static/geist-mono-latin.woff2") } as="font" type="font/woff2" crossorigin/>
+			<link rel="preload" href={ siteURL(ctx, "/static/geist-latin.woff2") } as="font" type="font/woff2" crossorigin/>
+			<link rel="preload" href={ siteURL(ctx, "/static/geist-mono-latin.woff2") } as="font" type="font/woff2" crossorigin/>
 			<link rel="icon" href={ assetURL(ctx, meta.AssetVersion, "/static/favicon.svg") } type="image/svg+xml"/>
 			<link rel="stylesheet" href={ assetURL(ctx, meta.AssetVersion, "/static/app.css") }/>
 			// blocking on purpose: sets the theme before the first paint (A-2)
@@ -29,7 +29,7 @@ templ Layout(meta PageMeta, bridge BridgeView) {
 		<body
 			if meta.Events != "" {
 				data-events={ string(appURL(ctx, meta.Events)) }
-				data-session={ string(appURL(ctx, sessionPath)) }
+				data-session={ string(siteURL(ctx, sessionPath)) }
 			}
 		>
 			<a class="skip sr-only" href="#main">Skip to content</a>
@@ -51,6 +51,18 @@ templ Layout(meta PageMeta, bridge BridgeView) {
 								</nav>
 							}
 							<span class="tb-fill"></span>
+							if len(meta.Bridges) > 0 {
+								<details class="usermenu bridgemenu" data-menu>
+									<summary class="um-btn um-plain" title="Change the bridge">
+										<span class="sr-only">Bridge:</span>
+										<span class="bm-name" data-bridge-current>{ currentBridge(meta.Bridges) }</span>
+										<span class="um-caret" aria-hidden="true">▼</span>
+									</summary>
+									<div class="um-menu">
+										@bridgeList(meta.Bridges)
+									</div>
+								</details>
+							}
 							<details class="usermenu" data-menu>
 								@accountSummary(accountFrom(ctx))
 								<div class="um-menu">
@@ -160,7 +172,12 @@ templ themeSwitch() {
 templ phoneHeader(meta PageMeta, account Account) {
 	<div class="ph">
 		<button class="ph-btn ph-menu" type="button" data-dialog="nav-drawer" aria-label="Open navigation" aria-haspopup="dialog"><span class="burger" aria-hidden="true"><span></span><span></span><span></span></span></button>
-		<span class="ph-title">{ meta.Title }</span>
+		<span class="ph-title">
+			{ meta.Title }
+			if len(meta.Bridges) > 0 {
+				<span class="ph-bridge" data-bridge-current>{ currentBridge(meta.Bridges) }</span>
+			}
+		</span>
 		<button class="ph-btn ph-me" type="button" data-dialog="account-sheet" aria-haspopup="dialog" aria-label={ account.Label() }>
 			if account.SignIn {
 				<span class="avatar" aria-hidden="true">{ account.Initial() }</span>
@@ -184,6 +201,12 @@ templ navDrawer(meta PageMeta) {
 					@navLink(item, meta.Nav, "dr-item")
 				}
 			</nav>
+			if len(meta.Bridges) > 0 {
+				<div class="dr-bridges">
+					<div class="dr-label">Bridges</div>
+					@bridgeList(meta.Bridges)
+				</div>
+			}
 			<div class="dr-foot">
 				<div class="dr-theme">
 					<span>Theme</span>
@@ -195,6 +218,26 @@ templ navDrawer(meta PageMeta) {
 			</div>
 		</div>
 	</dialog>
+}
+
+// bridgeList leads to the other bridges, in the top bar and in the drawer (event
+// "bridges").
+templ bridgeList(links []BridgeLink) {
+	<nav class="bridge-list" aria-label="Bridges" data-bridge-list data-current={ currentBridge(links) }>
+		for _, link := range links {
+			<a
+				class="um-item"
+				href={ siteURL(ctx, link.Path) }
+				if link.Current {
+					aria-current="true"
+				}
+			>
+				<span class={ "status-indicator", link.Indicator } aria-hidden="true"></span>
+				<span class="bl-name">{ link.Name }</span>
+				<span class="bl-state">{ link.Label }</span>
+			</a>
+		}
+	</nav>
 }
 
 // statusSegments is the live part of the status bar (event "bridge").

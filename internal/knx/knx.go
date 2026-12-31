@@ -40,15 +40,22 @@ type Commands interface {
 	DimStop(id string) error
 }
 
-// Dependencies of the module.
-type Dependencies struct {
+// Bridge is a Zigbee bridge whose devices can be linked.
+type Bridge struct {
+	// Name is unique.
+	Name     string
 	State    *state.Store
 	Commands Commands
 	Live     *live.Hub
 	// Links are the known links, Save stores them after a change.
-	Links  Links
-	Save   func(Links) error
-	Logger *slog.Logger
+	Links Links
+	Save  func(Links) error
+}
+
+// Dependencies of the module.
+type Dependencies struct {
+	Bridges []Bridge
+	Logger  *slog.Logger
 }
 
 // timing are durations that tests shorten.
@@ -60,11 +67,14 @@ type timing struct {
 	maxAge, maxWait time.Duration
 }
 
-// Module links devices with group addresses. Create it with New.
+// Module links the devices of all bridges with group addresses: there is one
+// connection to the gateway, and an address can be used across the bridges.
+// Create it with New; Of gives access to the links of one bridge.
 type Module struct {
-	Dependencies
-	client *client
-	timing timing
+	Logger  *slog.Logger
+	bridges map[string]Bridge
+	client  *client
+	timing  timing
 
 	telegrams chan struct{} // a telegram has to be carried out
 	relinked  chan struct{} // links have changed
@@ -77,12 +87,12 @@ type Module struct {
 	listedAt time.Time
 
 	mu        sync.Mutex
-	links     Links
+	links     links
 	addresses map[string]*address // of all links
-	pending   map[string]request  // by device
-	dims      map[string]dimming  // by device, waiting like pending
-	dropped   map[string]string   // why the last telegram of a device was not carried out
-	sent      map[string]string   // the last status by address
+	pending   map[device]request
+	dims      map[device]dimming // waiting like pending
+	dropped   map[device]string  // why the last telegram of a device was not carried out
+	sent      map[string]string  // the last status by address
 	status    Status
 }
 
@@ -115,7 +125,7 @@ type Status struct {
 	Connected                bool
 	Problem                  string
 	LastTelegram, LastStatus time.Time // zero if never
-	Linked                   int       // number of devices
+	Linked                   int       // number of devices of the bridge
 }
 
 // AddressStatus describes a group address of a link.
@@ -140,14 +150,17 @@ type LinkStatus struct {
 
 // New returns the module. It works while Run is running.
 func New(cfg config.KNXConfig, deps Dependencies) *Module {
-	m := &Module{Dependencies: deps, client: newClient(cfg), links: maps.Clone(deps.Links),
+	m := &Module{Logger: deps.Logger, bridges: map[string]Bridge{}, client: newClient(cfg), links: links{},
 		timing: timing{retryMin: 2 * time.Second, retryMax: time.Minute, resync: 30 * time.Second,
 			maxAge: time.Minute, maxWait: 10 * time.Second},
 		telegrams: make(chan struct{}, 1), relinked: make(chan struct{}, 1), outdated: make(chan struct{}, 1),
-		addresses: map[string]*address{}, pending: map[string]request{}, dims: map[string]dimming{}, dropped: map[string]string{}, sent: map[string]string{},
+		addresses: map[string]*address{}, pending: map[device]request{}, dims: map[device]dimming{}, dropped: map[device]string{}, sent: map[string]string{},
 		status: Status{Problem: "Connecting…"}}
-	if m.links == nil {
-		m.links = Links{}
+	for _, bridge := range deps.Bridges {
+		m.bridges[bridge.Name] = bridge
+		for id, link := range bridge.Links {
+			m.links[device{bridge.Name, id}] = link
+		}
 	}
 	m.collectAddresses()
 	return m
@@ -165,17 +178,40 @@ func (m *Module) collectAddresses() {
 	m.addresses = used
 }
 
+// BridgeLinks are the links of the devices of one bridge.
+type BridgeLinks struct {
+	module *Module
+	bridge string
+}
+
+// Of returns the links of a bridge.
+func (m *Module) Of(bridge string) BridgeLinks { return BridgeLinks{m, bridge} }
+
 // Status returns the state of the connection.
-func (m *Module) Status() Status {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	status := m.status
-	status.Linked = len(m.links)
+func (b BridgeLinks) Status() Status {
+	b.module.mu.Lock()
+	defer b.module.mu.Unlock()
+	status := b.module.status
+	status.Linked = len(b.module.links.of(b.bridge))
 	return status
 }
 
 // Link returns the link of a device.
-func (m *Module) Link(id string) LinkStatus {
+func (b BridgeLinks) Link(id string) LinkStatus { return b.module.link(device{b.bridge, id}) }
+
+// SetLink changes the link of a device and stores it; an empty one removes it.
+// The datapoints are looked up again by their addresses.
+func (b BridgeLinks) SetLink(id string, link Link) error {
+	return b.module.setLink(device{b.bridge, id}, link)
+}
+
+// Datapoints returns the group addresses of the gateway that contain every
+// word of a search in their name or data type, or begin with it.
+func (b BridgeLinks) Datapoints(ctx context.Context, search string) ([]Datapoint, error) {
+	return b.module.datapoints(ctx, search)
+}
+
+func (m *Module) link(id device) LinkStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	link := m.links[id]
@@ -193,14 +229,12 @@ func (m *Module) Link(id string) LinkStatus {
 		DimmingState: describe(link.Dimming.Address, true)}
 }
 
-// SetLink changes the link of a device and stores it; an empty one removes it.
-// The datapoints are looked up again by their addresses.
-func (m *Module) SetLink(id string, link Link) error {
+func (m *Module) setLink(id device, link Link) error {
 	link, err := link.normalize()
 	if err != nil {
 		return fmt.Errorf("%w: %w", commands.ErrInvalid, err)
 	}
-	if _, _, ok := m.State.Device(id); !ok && link != (Link{}) {
+	if _, _, ok := m.device(id); !ok && link != (Link{}) {
 		return commands.ErrUnknownDevice
 	}
 	m.saving.Lock()
@@ -213,19 +247,19 @@ func (m *Module) SetLink(id string, link Link) error {
 		if a == "" {
 			break
 		}
-		device, bridge, known := m.State.Device(other)
+		found, bridge, known := m.device(other)
 		if !known && bridge.Ready { // the device was removed elsewhere
 			delete(links, other)
 			continue
 		}
-		return fmt.Errorf("%w: %s is already used by %s; an address for a status can have only one device", commands.ErrInvalid, a, cmp.Or(device.Name, other))
+		return fmt.Errorf("%w: %s is already used by %s; an address for a status can have only one device", commands.ErrInvalid, a, cmp.Or(found.Name, other.id))
 	}
 	if link == (Link{}) {
 		delete(links, id)
 	} else {
 		links[id] = link
 	}
-	if err := m.Save(links); err != nil {
+	if err := m.save(links); err != nil {
 		return fmt.Errorf("the group addresses could not be saved: %w", err)
 	}
 	m.mu.Lock()
@@ -251,16 +285,43 @@ func signal(wake chan<- struct{}) {
 	}
 }
 
+// device asks the bridge for the state of a device. The bridge of a link is
+// always one of the module.
+func (m *Module) device(id device) (state.Device, state.Bridge, bool) {
+	return m.bridges[id.bridge].State.Device(id.id)
+}
+
+func (m *Module) commands(id device) Commands { return m.bridges[id.bridge].Commands }
+
+// save stores the links of the bridges for which they differ from the current
+// ones; saving is held.
+func (m *Module) save(all links) error {
+	m.mu.Lock()
+	before := m.links // replaced, never changed
+	m.mu.Unlock()
+	var failed error
+	for name, bridge := range m.bridges {
+		if links := all.of(name); !maps.Equal(links, before.of(name)) {
+			failed = errors.Join(failed, bridge.Save(links))
+		}
+	}
+	return failed
+}
+
 // changed tells the open pages of devices that something is new.
-func (m *Module) changed(ids ...string) {
-	if len(ids) > 0 {
-		m.Live.Publish(state.Change{Devices: ids})
+func (m *Module) changed(ids ...device) {
+	changes := map[string][]string{}
+	for _, d := range ids {
+		changes[d.bridge] = append(changes[d.bridge], d.id)
+	}
+	for name, devices := range changes {
+		m.bridges[name].Live.Publish(state.Change{Devices: devices})
 	}
 }
 
 // linkedTo returns the devices with an address; mu is held.
-func (m *Module) linkedTo(address string) []string {
-	var ids []string
+func (m *Module) linkedTo(address string) []device {
+	var ids []device
 	for id, link := range m.links {
 		if slices.Contains(link.all(), address) {
 			ids = append(ids, id)
@@ -271,41 +332,59 @@ func (m *Module) linkedTo(address string) []string {
 
 // Run works until ctx ends.
 func (m *Module) Run(ctx context.Context) error {
-	changes, err := m.Live.Subscribe()
-	if err != nil {
-		return err
-	}
-	defer changes.Unsubscribe()
 	var background sync.WaitGroup
 	defer background.Wait()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	for name, bridge := range m.bridges {
+		changes, err := bridge.Live.Subscribe()
+		if err != nil {
+			return err
+		}
+		background.Go(func() {
+			defer changes.Unsubscribe()
+			m.watch(ctx, name, changes)
+		})
+	}
 	background.Go(func() { m.listen(ctx) })
 	background.Go(func() { m.sendStatus(ctx) })
 
-	wake := changes.Wake
 	expiry := time.NewTicker(time.Second)
 	defer expiry.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case _, open := <-wake:
-			if !open {
-				wake = nil // shutting down
-				continue
-			}
-			for _, id := range changes.Take().Removed {
-				if m.Link(id).Link == (Link{}) {
-					continue
-				}
-				if err := m.SetLink(id, Link{}); err != nil {
-					m.Logger.Error("the group addresses of a removed device are still stored", "device", id, "error", err.Error())
-				}
-			}
-			signal(m.outdated)
 		case <-m.telegrams:
 		case <-expiry.C:
 		}
 		m.carryOut()
+	}
+}
+
+// watch follows the changes of a bridge: removed devices lose their links, new
+// values may have to be sent, and a device may be free for a waiting telegram.
+func (m *Module) watch(ctx context.Context, bridge string, changes *live.Subscription) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, open := <-changes.Wake:
+			if !open {
+				return // shutting down
+			}
+			for _, removed := range changes.Take().Removed {
+				id := device{bridge, removed}
+				if m.link(id).Link == (Link{}) {
+					continue
+				}
+				if err := m.setLink(id, Link{}); err != nil {
+					m.Logger.Error("the group addresses of a removed device are still stored", "device", id.id, "bridge", id.bridge, "error", err.Error())
+				}
+			}
+			signal(m.outdated)
+			signal(m.telegrams)
+		}
 	}
 }
 
@@ -414,7 +493,7 @@ func (m *Module) follow(ctx context.Context, s *session, all bool) error {
 			return err
 		}
 	}
-	var changed []string
+	var changed []device
 	m.mu.Lock()
 	for name, a := range m.addresses {
 		if followed := s.followed[a.point.ID]; followed != a.followed {
@@ -462,7 +541,7 @@ func (m *Module) resolve(ctx context.Context, all bool) error {
 	m.mu.Lock()
 	before := m.links // replaced, never changed
 	m.mu.Unlock()
-	links := Links{}
+	links := links{}
 	refs := map[Ref]Ref{} // new by old
 	for id, link := range before {
 		for _, ref := range link.refs() {
@@ -475,12 +554,12 @@ func (m *Module) resolve(ctx context.Context, all bool) error {
 		links[id] = link
 	}
 	if !maps.Equal(links, before) {
-		if err := m.Save(links); err != nil { // it can be found out again
+		if err := m.save(links); err != nil { // it can be found out again
 			m.Logger.Warn("the KNX datapoints could not be saved", "error", err.Error())
 		}
 	}
 
-	var changed []string
+	var changed []device
 	m.mu.Lock()
 	known := m.addresses
 	m.links, m.addresses = links, map[string]*address{}
@@ -577,7 +656,7 @@ func (m *Module) received(t telegram) {
 		return
 	}
 	m.status.LastTelegram, a.at, a.value, a.problem = now, now, "", ""
-	var ids []string
+	var ids []device
 	for id, link := range m.links {
 		var r request
 		var err error
@@ -685,27 +764,27 @@ func (m *Module) dim() {
 		}
 		m.mu.Unlock()
 		if d.percent == 0 {
-			m.finished(id, "stop dimming", d.since, m.Commands.DimStop(id))
+			m.finished(id, "stop dimming", d.since, m.commands(id).DimStop(id.id))
 		} else {
 			command := fmt.Sprintf("darker by up to %d %%", d.percent)
 			if d.up {
 				command = fmt.Sprintf("brighter by up to %d %%", d.percent)
 			}
-			m.finished(id, command, d.since, m.Commands.Dim(id, d.up, d.percent))
+			m.finished(id, command, d.since, m.commands(id).Dim(id.id, d.up, d.percent))
 		}
 	}
 }
 
 // finished logs the command for a telegram and keeps why it was not carried
 // out. since is the time of the telegram.
-func (m *Module) finished(id, command string, since time.Time, err error) {
+func (m *Module) finished(id device, command string, since time.Time, err error) {
 	dropped := ""
 	if err != nil { // never later: nobody expects the lamp to change then
 		dropped = sentence(err)
-		m.Logger.Warn("KNX telegram not carried out", "device", id, "error", err.Error())
+		m.Logger.Warn("KNX telegram not carried out", "device", id.id, "bridge", id.bridge, "error", err.Error())
 	} else {
-		m.Logger.Debug("command for KNX telegram given", "device", id, "name", m.deviceName(id), "command", command,
-			"afterMs", time.Since(since).Milliseconds())
+		m.Logger.Debug("command for KNX telegram given", "device", id.id, "name", m.deviceName(id), "command", command,
+			"afterMs", time.Since(since).Milliseconds(), "bridge", id.bridge)
 	}
 	m.mu.Lock()
 	changed := m.dropped[id] != dropped
@@ -716,8 +795,8 @@ func (m *Module) finished(id, command string, since time.Time, err error) {
 	}
 }
 
-func (m *Module) deviceName(id string) string {
-	device, _, _ := m.State.Device(id)
+func (m *Module) deviceName(id device) string {
+	device, _, _ := m.device(id)
 	return device.Name
 }
 
@@ -731,20 +810,20 @@ func (m *Module) carryOut() {
 	for id, r := range pending {
 		var command string
 		var err error
-		switch device, _, ok := m.State.Device(id); {
+		switch device, _, ok := m.device(id); {
 		case !ok:
 			err = commands.ErrUnknownDevice
 		case device.Command.Phase == state.Running:
 			err = commands.ErrBusy
 		case !r.on:
 			command = "off"
-			err = m.Commands.Power(id, tasmota.PowerOff)
+			err = m.commands(id).Power(id.id, tasmota.PowerOff)
 		case r.percent > 0:
 			command = fmt.Sprintf("brightness %d %%", r.percent)
-			err = m.Commands.Dimmer(id, r.percent)
+			err = m.commands(id).Dimmer(id.id, r.percent)
 		default:
 			command = "on"
-			err = m.Commands.Power(id, tasmota.PowerOn)
+			err = m.commands(id).Power(id.id, tasmota.PowerOn)
 		}
 		if errors.Is(err, commands.ErrBusy) && time.Since(r.since) < m.timing.maxWait {
 			continue // the end of the running command wakes Run
@@ -791,7 +870,7 @@ func (m *Module) sendChanges(ctx context.Context) (ok bool) {
 	links := m.links // replaced, never changed
 	m.mu.Unlock()
 	ok = true
-	for _, id := range slices.Sorted(maps.Keys(links)) {
+	for _, id := range slices.SortedFunc(maps.Keys(links), device.compare) {
 		for _, address := range links[id].status() {
 			if !m.sendValue(ctx, id, links[id], address) {
 				ok = false
@@ -801,8 +880,8 @@ func (m *Module) sendChanges(ctx context.Context) (ok bool) {
 	return ok
 }
 
-func (m *Module) sendValue(ctx context.Context, id string, link Link, name string) (ok bool) {
-	device, _, known := m.State.Device(id)
+func (m *Module) sendValue(ctx context.Context, id device, link Link, name string) (ok bool) {
+	device, _, known := m.device(id)
 	if !known {
 		return true
 	}
@@ -837,7 +916,7 @@ func (m *Module) sendValue(ctx context.Context, id string, link Link, name strin
 	if err != nil {
 		m.Logger.Warn("KNX status not sent", "address", name, "error", err.Error())
 	} else {
-		m.Logger.Debug("KNX status sent", "address", name, "name", point.Attributes.Title, "value", shown, "device", id)
+		m.Logger.Debug("KNX status sent", "address", name, "name", point.Attributes.Title, "value", shown, "device", id.id, "bridge", id.bridge)
 	}
 	m.changed(id)
 	return err == nil

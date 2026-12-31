@@ -34,8 +34,9 @@ type Topics struct {
 // NewTopics checks the Tasmota settings Topic, FullTopic and the three
 // prefixes (comma-separated).
 func NewTopics(topic, fullTopic, prefixes string) (Topics, error) {
-	if topic == "" || strings.ContainsAny(topic, "+#/ \x00") {
-		return Topics{}, fmt.Errorf("TASMOTA_TOPIC must be the topic of one device without / + # and spaces, got %q", topic)
+	// The topic is also the name of a directory and part of the web addresses.
+	if topic == "" || topic == "." || topic == ".." || strings.ContainsAny(topic, "+#/ \x00") {
+		return Topics{}, fmt.Errorf("TASMOTA_TOPIC must be the topic of a device without / + # and spaces, or several separated by commas, got %q", topic)
 	}
 	if !strings.Contains(fullTopic, "%prefix%") || !strings.Contains(fullTopic, "%topic%") ||
 		strings.ContainsAny(fullTopic, "+# \x00") {

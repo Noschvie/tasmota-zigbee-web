@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Noschvie
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Command tasmota-zigbee-web is a web interface for the Zigbee devices of a
-// Tasmota bridge.
+// Command tasmota-zigbee-web is a web interface for the Zigbee devices of
+// Tasmota bridges.
 package main
 
 import (
@@ -30,6 +30,7 @@ import (
 	"github.com/noschvie/tasmota-zigbee-web/internal/mqtt"
 	"github.com/noschvie/tasmota-zigbee-web/internal/state"
 	"github.com/noschvie/tasmota-zigbee-web/internal/syslog"
+	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
 	"github.com/noschvie/tasmota-zigbee-web/internal/web"
 )
 
@@ -81,34 +82,24 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	hub := live.NewHub()
 	// The devices can be controlled without the files, so problems with them
 	// only cost their content after a restart.
 	if err := files.Check(cfg.DataDir); err != nil {
 		logger.Warn("clusters, groups and KNX addresses are lost with the next restart: check DATA_DIR and its owner", "dataDir", cfg.DataDir, "error", err.Error())
 	}
-	clusterFile, groupFile := files.Clusters(cfg.DataDir), files.Groups(cfg.DataDir)
-	knownClusters, err := clusterFile.Load()
-	if err != nil {
-		logger.Error("the cluster file could not be read; probe the devices again", "error", err.Error())
-	}
-	knownGroups, err := groupFile.Load()
-	if err != nil {
-		logger.Error("the group file could not be read; read the groups from the devices again", "error", err.Error())
-	}
-	store := state.New(cfg.Topics.Name(), knownClusters, knownGroups, hub.Publish)
-	var service *commands.Service
+	var bridges []*bridge
 	client := mqtt.New(cfg.MQTT, logger.With("component", "mqtt"), func(s mqtt.State) {
-		problem := s.Error
-		if problem == "" {
-			problem = s.SubscribeError
+		for _, b := range bridges {
+			b.service.ConnectionChanged(s.Phase == mqtt.Connected, s.Problem(b.topics.Subscriptions()))
 		}
-		service.ConnectionChanged(s.Phase == mqtt.Connected, problem)
 	})
-	service = commands.New(cfg.Topics, store, client.Publish, commands.Files{Clusters: clusterFile.Save, Groups: groupFile.Save}, commands.Timeouts{}, logger.With("component", "commands"))
+	var filters, names []string
+	for i, topics := range cfg.Bridges {
+		bridges = append(bridges, newBridge(cfg, topics, i == 0, client.Publish, logger))
+		filters, names = append(filters, topics.Subscriptions()...), append(names, topics.Name())
+	}
 
 	pages := web.Dependencies{
-		State: store, Commands: service, Live: hub,
 		BasePath: cfg.BasePath, Version: version, Location: cfg.Location, Logger: logger.With("component", "web"),
 	}
 	if cfg.OIDC != nil {
@@ -116,14 +107,23 @@ func run() error {
 	}
 	var knxModule *knx.Module
 	if cfg.KNX != nil {
-		file := files.KNX(cfg.DataDir)
-		links, err := file.Load()
-		if err != nil {
-			logger.Error("the file with the KNX group addresses could not be read; enter them again", "error", err.Error())
+		deps := knx.Dependencies{Logger: logger.With("component", "knx")}
+		for _, b := range bridges {
+			file := files.KNX(b.dir)
+			links, err := file.Load()
+			if err != nil {
+				logger.Error("the file with the KNX group addresses could not be read; enter them again", "bridge", b.topics.Name(), "error", err.Error())
+			}
+			deps.Bridges = append(deps.Bridges, knx.Bridge{Name: b.topics.Name(), State: b.store, Commands: b.service, Live: b.hub, Links: links, Save: file.Save})
 		}
-		knxModule = knx.New(*cfg.KNX, knx.Dependencies{State: store, Commands: service, Live: hub, Links: links, Save: file.Save,
-			Logger: logger.With("component", "knx")})
-		pages.KNX = knxModule
+		knxModule = knx.New(*cfg.KNX, deps)
+	}
+	for _, b := range bridges {
+		page := web.Bridge{Name: b.topics.Name(), State: b.store, Commands: b.service, Live: b.hub}
+		if knxModule != nil {
+			page.KNX = knxModule.Of(page.Name)
+		}
+		pages.Bridges = append(pages.Bridges, page)
 	}
 
 	server := &http.Server{
@@ -142,9 +142,17 @@ func run() error {
 	}
 	errs := make(chan error, 2)
 	var background sync.WaitGroup
-	background.Go(func() { service.Run(ctx) })
+	for _, b := range bridges {
+		background.Go(func() { b.service.Run(ctx) })
+	}
 	background.Go(func() {
-		if err := client.Run(ctx, cfg.Topics.Subscriptions(), service.HandleMessage); err != nil {
+		if err := client.Run(ctx, filters, func(topic string, payload []byte, retained bool) {
+			for _, b := range bridges {
+				if kind, _ := b.topics.Split(topic); kind != tasmota.Unknown {
+					b.service.HandleMessage(topic, payload, retained)
+				}
+			}
+		}); err != nil {
 			errs <- fmt.Errorf("MQTT client: %w", err)
 		}
 	})
@@ -157,7 +165,7 @@ func run() error {
 	}
 	go func() {
 		logger.Info("tasmota-zigbee-web started", "version", version, "addr", cfg.HTTPAddr, "basePath", cfg.BasePath,
-			"mqttBroker", cfg.MQTT.Broker.String(), "bridge", cfg.Topics.Name(), "timeZone", cfg.Location.String())
+			"mqttBroker", cfg.MQTT.Broker.String(), "bridges", names, "timeZone", cfg.Location.String())
 		errs <- server.ListenAndServe()
 	}()
 
@@ -170,12 +178,56 @@ func run() error {
 	}
 	logger.Info("shutting down")
 	stop()
-	hub.Close() // ends the event streams, so Shutdown does not wait for them
+	for _, b := range bridges {
+		b.hub.Close() // ends the event streams, so Shutdown does not wait for them
+	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = server.Shutdown(shutdownCtx)
 	background.Wait()
 	return err
+}
+
+// bridge is one Zigbee bridge: a network of its own, with its own devices,
+// groups and command queue.
+type bridge struct {
+	topics  tasmota.Topics
+	dir     string // of its files
+	hub     *live.Hub
+	store   *state.Store
+	service *commands.Service
+}
+
+// newBridge reads the files of a bridge. The first bridge gets those of older
+// versions, which knew only one.
+func newBridge(cfg config.Config, topics tasmota.Topics, first bool, publish commands.Publisher, logger *slog.Logger) *bridge {
+	b := &bridge{topics: topics, hub: live.NewHub()}
+	log := logger.With("bridge", topics.Name())
+	var err error
+	if b.dir, err = files.Bridge(cfg.DataDir, topics.Name()); err != nil {
+		log.Error("the directory of the bridge could not be created", "error", err.Error())
+	}
+	if first {
+		moved, err := files.Adopt(cfg.DataDir, b.dir)
+		if len(moved) > 0 {
+			log.Info("the files of the previous version now belong to this bridge", "files", moved, "dir", b.dir)
+		}
+		if err != nil {
+			log.Error("files of the previous version could not be moved to this bridge", "dir", b.dir, "error", err.Error())
+		}
+	}
+	clusterFile, groupFile := files.Clusters(b.dir), files.Groups(b.dir)
+	clusters, err := clusterFile.Load()
+	if err != nil {
+		log.Error("the cluster file could not be read; probe the devices again", "error", err.Error())
+	}
+	groups, err := groupFile.Load()
+	if err != nil {
+		log.Error("the group file could not be read; read the groups from the devices again", "error", err.Error())
+	}
+	b.store = state.New(topics.Name(), clusters, groups, b.hub.Publish)
+	b.service = commands.New(topics, b.store, publish, commands.Files{Clusters: clusterFile.Save, Groups: groupFile.Save}, commands.Timeouts{}, logger.With("component", "commands"))
+	return b
 }
 
 // healthcheck is the Docker health check of the distroless image (no shell,

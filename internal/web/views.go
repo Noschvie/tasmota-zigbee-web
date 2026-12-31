@@ -23,6 +23,7 @@ type PageMeta struct {
 	Events       string // path of the event stream
 	Version      string
 	AssetVersion string
+	Bridges      []BridgeLink // empty if there is only one
 }
 
 // NavItem is one page of the top bar.
