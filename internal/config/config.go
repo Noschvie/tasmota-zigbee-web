@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,11 +36,12 @@ type Config struct {
 	// SyslogAddress is host:port of a syslog server that also gets the log;
 	// "" without one.
 	SyslogAddress string
-	// DataDir is the directory of the cluster file, default "/data".
+	// DataDir is the directory of the files, default "/data".
 	DataDir string
 	MQTT    MQTTConfig
-	// Topics are the MQTT topics of the Zigbee bridge.
-	Topics tasmota.Topics
+	// Bridges are the MQTT topics of the Zigbee bridges, at least one. Their
+	// names are different.
+	Bridges []tasmota.Topics
 	// KNX is the access to the Semantic KNX Gateway; nil without one.
 	KNX *KNXConfig
 	// OIDC is the sign-in with Keycloak; nil with AUTH_DISABLED=true.
@@ -117,13 +119,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 
-	topic := get("TASMOTA_TOPIC", "")
-	if topic == "" {
-		return Config{}, fmt.Errorf("TASMOTA_TOPIC is required: the MQTT topic of the Zigbee bridge, e.g. tasmota_A1B2C3")
-	}
-	if cfg.Topics, err = tasmota.NewTopics(topic,
-		get("TASMOTA_FULL_TOPIC", tasmota.DefaultFullTopic),
-		get("TASMOTA_PREFIXES", tasmota.DefaultPrefixes)); err != nil {
+	if cfg.Bridges, err = loadBridges(get); err != nil {
 		return Config{}, err
 	}
 
@@ -139,6 +135,31 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("TZ %q is not a known time zone: %w", tz, err)
 	}
 	return cfg, nil
+}
+
+// loadBridges reads the comma-separated topics of the bridges. FullTopic and
+// the prefixes are the same for all of them.
+func loadBridges(get func(name, fallback string) string) ([]tasmota.Topics, error) {
+	var bridges []tasmota.Topics
+	for topic := range strings.SplitSeq(get("TASMOTA_TOPIC", ""), ",") {
+		if topic = strings.TrimSpace(topic); topic == "" {
+			continue
+		}
+		topics, err := tasmota.NewTopics(topic,
+			get("TASMOTA_FULL_TOPIC", tasmota.DefaultFullTopic),
+			get("TASMOTA_PREFIXES", tasmota.DefaultPrefixes))
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(bridges, func(b tasmota.Topics) bool { return b.Name() == topic }) {
+			return nil, fmt.Errorf("TASMOTA_TOPIC contains %q twice", topic)
+		}
+		bridges = append(bridges, topics)
+	}
+	if len(bridges) == 0 {
+		return nil, fmt.Errorf("TASMOTA_TOPIC is required: the MQTT topic of the Zigbee bridge, e.g. tasmota_A1B2C3, or several separated by commas")
+	}
+	return bridges, nil
 }
 
 // loadOIDC returns nil if the sign-in is switched off. This application

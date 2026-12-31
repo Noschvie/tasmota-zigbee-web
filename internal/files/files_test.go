@@ -104,3 +104,39 @@ func TestKNX(t *testing.T) {
 		}
 	}
 }
+
+// The files of a version with one bridge move to the first one, once.
+func TestAdopt(t *testing.T) {
+	dir := t.TempDir()
+	if err := Clusters(dir).Save(table); err != nil {
+		t.Fatal(err)
+	}
+	links := knx.Links{"0x000D6F00AABBCCDD": {Switch: knx.At("1/1/1")}}
+	if err := KNX(dir).Save(links); err != nil {
+		t.Fatal(err)
+	}
+	first, err := Bridge(dir, "tasmota_A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := Adopt(dir, first); err != nil || !reflect.DeepEqual(moved, []string{"clusters.json", "knx.json"}) {
+		t.Errorf("moved %v, %v", moved, err)
+	}
+	if got, err := KNX(first).Load(); err != nil || !reflect.DeepEqual(got, links) {
+		t.Errorf("links = %v, %v", got, err)
+	}
+	second, _ := Bridge(dir, "tasmota_B")
+	if moved, err := Adopt(dir, second); err != nil || len(moved) != 0 {
+		t.Errorf("moved again: %v, %v", moved, err)
+	}
+	// Nothing is overwritten.
+	if err := Clusters(dir).Save(state.ClusterTable{}); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := Adopt(dir, first); err == nil || len(moved) != 0 {
+		t.Errorf("overwritten: %v, %v", moved, err)
+	}
+	if got, _ := Clusters(first).Load(); !reflect.DeepEqual(got, table) {
+		t.Errorf("clusters = %v", got)
+	}
+}

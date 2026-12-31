@@ -27,6 +27,7 @@ also worked with real hardware, so far one Tasmota bridge with one dimmable lamp
 | KNX: datapoints chosen from a list | Confirmed |
 | Sending the log to a syslog server | Confirmed |
 | Sign-in with Keycloak | Not confirmed yet |
+| Several bridges in one installation | Not confirmed yet |
 
 ## Next
 
@@ -39,7 +40,6 @@ The order is not decided.
 - Automated browser tests, tests of reconnects and outages, and a first release with a version number.
 - Restricted rights (ACL) for the MQTT user.
 - JSON API for other programs.
-- Several bridges in one installation.
 - Help with the configuration of devices, based on the device descriptions of Zigbee2MQTT.
 - Schedules for thermostats.
 

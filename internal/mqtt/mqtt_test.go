@@ -12,6 +12,10 @@ import (
 	"testing"
 	"time"
 
+	mochi "github.com/mochi-mqtt/server/v2"
+	"github.com/mochi-mqtt/server/v2/hooks/auth"
+	"github.com/mochi-mqtt/server/v2/listeners"
+
 	"github.com/noschvie/tasmota-zigbee-web/internal/config"
 	"github.com/noschvie/tasmota-zigbee-web/internal/simbridge"
 )
@@ -66,6 +70,37 @@ func TestSubscribeAndPublish(t *testing.T) {
 	}
 	if got := receive(t, messages); got != `stat/bridge/RESULT {"SetOption83":"OFF"}` {
 		t.Errorf("answer = %s", got)
+	}
+}
+
+// A refused subscription only affects the bridge it belongs to.
+func TestRefusedSubscription(t *testing.T) {
+	server := mochi.New(&mochi.Options{Logger: slog.New(slog.DiscardHandler)})
+	rules := auth.ACLRules{{Username: "zigbee", Filters: auth.Filters{"stat/a/#": auth.ReadWrite, "stat/b/#": auth.Deny}}}
+	if err := server.AddHook(new(auth.Hook), &auth.Options{Ledger: &auth.Ledger{Auth: auth.AuthRules{{Username: "zigbee", Allow: true}}, ACL: rules}}); err != nil {
+		t.Fatal(err)
+	}
+	listener := listeners.NewTCP(listeners.Config{ID: "tcp", Address: "127.0.0.1:0"})
+	if err := errors.Join(server.AddListener(listener), server.Serve()); err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	client := New(config.MQTTConfig{Broker: &url.URL{Scheme: "mqtt", Host: listener.Address()}, Username: "zigbee", ClientID: "test"},
+		slog.New(slog.DiscardHandler), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_ = client.Run(ctx, []string{"stat/a/#", "stat/b/#"}, func(string, []byte, bool) {})
+		close(done)
+	}()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(10 * time.Second); client.State().Problem([]string{"stat/b/#"}) == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not refused")
+		}
+	}
+	if problem := client.State().Problem([]string{"stat/a/#"}); problem != "" || client.State().Phase != Connected {
+		t.Errorf("the allowed subscription has the problem %q", problem)
 	}
 }
 

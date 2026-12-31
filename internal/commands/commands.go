@@ -119,6 +119,7 @@ func (s *Service) Stats() Stats {
 
 // New returns the service of one bridge; call Run to start it.
 func New(topics tasmota.Topics, store *state.Store, publish Publisher, files Files, timeouts Timeouts, logger *slog.Logger) *Service {
+	logger = logger.With("bridge", topics.Name())
 	for _, t := range []struct {
 		value    *time.Duration
 		fallback time.Duration
@@ -402,7 +403,7 @@ func (s *Service) readBridge(ctx context.Context) error {
 		}
 	}
 	if len(unsupported) > 0 {
-		s.logger.Warn("unsupported Tasmota options are on", "bridge", s.topics.Name(), "options", unsupported)
+		s.logger.Warn("unsupported Tasmota options are on", "options", unsupported)
 	}
 	s.store.UpdateBridge(func(b *state.Bridge) { b.Options = unsupported })
 
@@ -448,7 +449,7 @@ func (s *Service) readBridge(ctx context.Context) error {
 		s.wanted[device.ShortAddress] = true
 	}
 	s.mu.Unlock()
-	s.logger.Info("bridge ready", "bridge", s.topics.Name(), "devices", len(devices))
+	s.logger.Info("bridge ready", "devices", len(devices))
 	s.store.UpdateBridge(func(b *state.Bridge) { b.Ready, b.Problem = b.Presence == state.Online, "" })
 	return nil
 }

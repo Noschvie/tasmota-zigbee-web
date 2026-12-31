@@ -31,7 +31,7 @@ const (
 )
 
 func (h *handler) meta(title, nav string, events url.Values) PageMeta {
-	return PageMeta{Title: title, Nav: nav, Events: "/events?" + events.Encode(), Version: h.Version, AssetVersion: h.assetVersion}
+	return PageMeta{Title: title, Nav: nav, Events: "/events?" + events.Encode(), Version: h.Version, AssetVersion: h.assetVersion, Bridges: h.bridgeLinks(nav)}
 }
 
 func (h *handler) devices(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +74,13 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	affected := func([]string) bool { return false }
 	groups := false // whether the region depends on the groups
 	page := r.URL.Query().Get("page")
+	nav := page
+	switch page {
+	case pageDevice:
+		nav = pageDevices
+	case pageGroup:
+		nav = pageGroups
+	}
 	switch page {
 	case pageDevices:
 		region = func() templ.Component { return devicesLive(h.devicesView()) }
@@ -141,8 +148,23 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// The menu also shows the state of the other bridges, whose changes do not
+	// wake this stream: the heartbeat looks for them.
+	menu := ""
+	sendBridges := func() {
+		links := h.bridgeLinks(nav)
+		if len(links) == 0 {
+			return
+		}
+		if html := stream.render(bridgeList(links)); stream.err == nil && html != menu {
+			menu = html
+			stream.event("bridges", html)
+		}
+	}
+
 	stream.text("retry: " + strconv.FormatInt(retryDelay.Milliseconds(), 10) + "\n\n")
 	sendBridge()
+	sendBridges()
 	sendRegion()
 	ping := time.NewTicker(heartbeat)
 	defer ping.Stop()
@@ -159,6 +181,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-ping.C:
 			stream.text(": ping\n\n")
+			sendBridges()
 		case <-numbers:
 			sendRegion()
 		case _, open := <-sub.Wake:
@@ -169,6 +192,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case change.Bridge: // all controls are locked or unlocked with the bridge
 				sendBridge()
+				sendBridges()
 				last = "" // single rows may have been sent since
 				sendRegion()
 			case page == pageDevices:

@@ -191,7 +191,7 @@ func (q *queue) execute(ctx context.Context, j *job) error {
 	}
 	q.mu.Unlock()
 
-	log := q.logger.With("requestId", j.id, "bridge", q.topics.Name(), "command", request.command.Name,
+	log := q.logger.With("requestId", j.id, "command", request.command.Name,
 		"durationMs", time.Since(start).Milliseconds())
 	if err != nil {
 		log.Warn("command failed", "error", err.Error())

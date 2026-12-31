@@ -195,7 +195,7 @@ func setup(t *testing.T, basePath string) (http.Handler, *state.Store, *fakeComm
 	store.UpdateBridge(func(b *state.Bridge) { b.BrokerConnected, b.Presence, b.Ready = true, state.Online, true })
 	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", IEEEAddress: lamp, Name: `<b>Lamp</b>`, Power: ptr(true)})
 	fake := &fakeCommands{}
-	return NewHandler(Dependencies{State: store, Commands: fake, Live: hub, BasePath: basePath, Version: "test",
+	return NewHandler(Dependencies{Bridges: []Bridge{{State: store, Commands: fake, Live: hub}}, BasePath: basePath, Version: "test",
 		Logger: slog.New(slog.DiscardHandler)}), store, fake, hub
 }
 

@@ -36,11 +36,18 @@ func basePathFrom(ctx context.Context) string {
 	return basePath
 }
 
-// appURL returns the URL of the path p (which starts with "/") below
-// the base path: "/pairing" becomes "/zigbee/pairing". It is the only way
-// templates build links, form actions, asset and stream URLs.
-func appURL(ctx context.Context, p string) templ.SafeURL {
+// siteURL returns the URL of the path p (which starts with "/") below the base
+// path: "/static/app.css" becomes "/zigbee/static/app.css". It is for what does
+// not belong to a bridge: assets, the sign-in and links to other bridges.
+func siteURL(ctx context.Context, p string) templ.SafeURL {
 	return templ.SafeURL(basePathFrom(ctx) + p)
+}
+
+// appURL returns the URL of a path of the current bridge: with several bridges,
+// "/pairing" becomes "/zigbee/bridges/tasmota_A1B2C3/pairing". Apart from
+// siteURL it is the only way templates build links, form actions and stream URLs.
+func appURL(ctx context.Context, p string) templ.SafeURL {
+	return siteURL(ctx, bridgePathFrom(ctx)+p)
 }
 
 // mount serves handler below basePath. Requests outside the base path get

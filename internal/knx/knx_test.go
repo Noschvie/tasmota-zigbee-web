@@ -76,7 +76,8 @@ func (f *fakeCommands) made() []string {
 }
 
 type fixture struct {
-	*Module
+	BridgeLinks
+	State    *state.Store
 	gateway  *simknx.Gateway
 	commands *fakeCommands
 	saved    func() Links
@@ -85,7 +86,7 @@ type fixture struct {
 
 var full = Link{Switch: At("1/1/1"), SwitchStatus: At("1/1/2"), Brightness: At("1/1/3"), BrightnessStatus: At("1/1/4")}
 
-func start(t *testing.T, links Links, prepare func(*Module, *simknx.Gateway)) fixture {
+func start(t *testing.T, links Links, prepare func(*Module, *simknx.Gateway), bridges ...Bridge) fixture {
 	t.Helper()
 	gateway := simknx.New(
 		simknx.Point{Address: "1/1/1", DPT: "1.001", Title: "Switch", Seen: true},
@@ -110,7 +111,7 @@ func start(t *testing.T, links Links, prepare func(*Module, *simknx.Gateway)) fi
 	full := new(atomic.Bool)
 	saved := func() Links { mu.Lock(); defer mu.Unlock(); return stored }
 	module := New(config.KNXConfig{URL: address, ClientID: simknx.ClientID, ClientSecret: simknx.ClientSecret},
-		Dependencies{State: store, Commands: fake, Live: hub, Links: links, Logger: slog.New(slog.DiscardHandler),
+		Dependencies{Logger: slog.New(slog.DiscardHandler), Bridges: append(bridges, Bridge{Name: "bridge", State: store, Commands: fake, Live: hub, Links: links,
 			Save: func(l Links) error {
 				if full.Load() {
 					return errors.New("disk full")
@@ -119,7 +120,7 @@ func start(t *testing.T, links Links, prepare func(*Module, *simknx.Gateway)) fi
 				defer mu.Unlock()
 				stored = l
 				return nil
-			}})
+			}})})
 	module.timing.retryMin, module.timing.retryMax, module.timing.resync = 20*time.Millisecond, 50*time.Millisecond, 30*time.Millisecond
 	if prepare != nil {
 		prepare(module, gateway)
@@ -133,7 +134,7 @@ func start(t *testing.T, links Links, prepare func(*Module, *simknx.Gateway)) fi
 			t.Error(err)
 		}
 	})
-	return fixture{module, gateway, fake, saved, full}
+	return fixture{module.Of("bridge"), store, gateway, fake, saved, full}
 }
 
 func (f fixture) eventually(t *testing.T, what string, ok func() bool) {
@@ -521,5 +522,58 @@ func TestDatapointIsGone(t *testing.T) {
 	f.gateway.Telegram("1/1/1", true)
 	if calls := f.commands.made(); len(calls) > 0 {
 		t.Errorf("calls = %v", calls)
+	}
+}
+
+// The devices of two bridges share the gateway and its addresses. The same
+// device can be known to both.
+func TestSeveralBridges(t *testing.T) {
+	hub := live.NewHub()
+	store := state.New("second", nil, nil, hub.Publish)
+	on := true
+	store.UpdateBridge(func(b *state.Bridge) { b.BrokerConnected, b.Presence, b.Ready = true, state.Online, true })
+	store.Report(tasmota.DeviceReport{ShortAddress: "0x0009", IEEEAddress: lamp, Name: "Garage", Power: &on})
+	fake := &fakeCommands{store: store}
+	var mu sync.Mutex
+	var stored []Links
+	f := start(t, Links{lamp: {Switch: At("1/1/1"), SwitchStatus: At("1/1/2")}}, nil,
+		Bridge{Name: "second", State: store, Commands: fake, Live: hub, Save: func(l Links) error {
+			mu.Lock()
+			defer mu.Unlock()
+			stored = append(stored, l)
+			return nil
+		}})
+	f.following(t, "1/1/1")
+	f.written(t, simknx.Write{Address: "1/1/2", Value: "0"})
+	f.eventually(t, "saved with the datapoints", func() bool { return f.saved() != nil })
+	mu.Lock()
+	if len(stored) != 0 {
+		t.Errorf("unchanged links saved: %v", stored)
+	}
+	mu.Unlock()
+
+	second := f.module.Of("second")
+	if second.Link(lamp).Link != (Link{}) || second.Status().Linked != 0 || f.Status().Linked != 1 {
+		t.Errorf("the link applies to both bridges: %+v", second.Link(lamp))
+	}
+	if err := second.SetLink(lamp, Link{SwitchStatus: At("1/1/2")}); !errors.Is(err, commands.ErrInvalid) || !strings.Contains(err.Error(), "already used by Lamp") {
+		t.Errorf("status shared by two bridges: %v", err)
+	}
+	if err := second.SetLink(lamp, Link{Switch: At("1/1/1")}); err != nil { // one button for both
+		t.Fatal(err)
+	}
+	f.gateway.Telegram("1/1/1", false)
+	f.called(t, "off")
+	f.eventually(t, "second bridge", func() bool { return slices.Equal(fake.made(), []string{"off"}) })
+
+	store.Remove(lamp)
+	f.eventually(t, "link removed", func() bool { return second.Status().Linked == 0 })
+	if f.Status().Linked != 1 {
+		t.Error("the link of the first bridge was removed as well")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if last := stored[len(stored)-1]; len(last) != 0 {
+		t.Errorf("saved %v", last)
 	}
 }

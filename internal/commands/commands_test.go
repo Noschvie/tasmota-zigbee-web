@@ -66,7 +66,9 @@ func startWith(t *testing.T, known state.ClusterTable, prepare func(*simbridge.B
 	store := state.New("bridge", known, nil, nil)
 	var service *Service
 	client := mqtt.New(config.MQTTConfig{Broker: &url.URL{Scheme: "mqtt", Host: bridge.Address()}, ClientID: "test"}, logger,
-		func(s mqtt.State) { service.ConnectionChanged(s.Phase == mqtt.Connected, s.Error+s.SubscribeError) })
+		func(s mqtt.State) {
+			service.ConnectionChanged(s.Phase == mqtt.Connected, s.Problem(topics.Subscriptions()))
+		})
 	service = New(topics, store, client.Publish, Files{
 		Clusters: func(table state.ClusterTable) error { saved.Store(&table); return nil },
 		Groups:   func(table state.GroupTable) error { groups.Store(&table); return nil }},

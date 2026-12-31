@@ -57,7 +57,7 @@ func TestDatapoints(t *testing.T) {
 		"küche 1.001":   "1/1/10",
 		"küche unknown": "",
 	} {
-		found, err := module.Datapoints(t.Context(), search)
+		found, err := module.Of("bridge").Datapoints(t.Context(), search)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,11 +76,11 @@ func TestDatapoints(t *testing.T) {
 	}
 
 	server.Close()
-	if _, err := module.Datapoints(t.Context(), ""); err != nil {
+	if _, err := module.Of("bridge").Datapoints(t.Context(), ""); err != nil {
 		t.Errorf("the list was not kept: %v", err)
 	}
 	module.listedAt = time.Now().Add(-listLife)
-	if _, err := module.Datapoints(context.Background(), ""); err == nil {
+	if _, err := module.Of("bridge").Datapoints(context.Background(), ""); err == nil {
 		t.Error("no error without a gateway")
 	}
 }

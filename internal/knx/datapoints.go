@@ -162,9 +162,8 @@ func levels(address string) []int {
 	return numbers
 }
 
-// Datapoints returns the group addresses of the gateway that contain every
-// word of a search in their name or data type, or begin with it.
-func (m *Module) Datapoints(ctx context.Context, search string) ([]Datapoint, error) {
+// datapoints finds group addresses, see BridgeLinks.Datapoints.
+func (m *Module) datapoints(ctx context.Context, search string) ([]Datapoint, error) {
 	all, err := m.allDatapoints(ctx)
 	if err != nil {
 		return nil, err

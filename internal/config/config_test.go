@@ -39,7 +39,7 @@ func TestDefaults(t *testing.T) {
 	if !strings.HasPrefix(cfg.MQTT.ClientID, "tasmota-zigbee-web-") {
 		t.Errorf("client id = %s", cfg.MQTT.ClientID)
 	}
-	if got := cfg.Topics.Command("ZbSend"); got != "cmnd/tasmota_A1B2C3/ZbSend" {
+	if got := cfg.Bridges[0].Command("ZbSend"); len(cfg.Bridges) != 1 || got != "cmnd/tasmota_A1B2C3/ZbSend" {
 		t.Errorf("command topic = %s", got)
 	}
 }
@@ -57,6 +57,10 @@ func TestInvalid(t *testing.T) {
 		"port":                  {map[string]string{"MQTT_PORT": "70000"}, "MQTT port"},
 		"no topic":              {map[string]string{"TASMOTA_TOPIC": ""}, "TASMOTA_TOPIC is required"},
 		"wildcard topic":        {map[string]string{"TASMOTA_TOPIC": "+"}, "TASMOTA_TOPIC"},
+		"only commas":           {map[string]string{"TASMOTA_TOPIC": " , "}, "TASMOTA_TOPIC is required"},
+		"topic twice":           {map[string]string{"TASMOTA_TOPIC": "a,b, a"}, `"a" twice`},
+		"one wrong topic":       {map[string]string{"TASMOTA_TOPIC": "a,b c"}, `got "b c"`},
+		"topic is a path":       {map[string]string{"TASMOTA_TOPIC": "a,.."}, `got ".."`},
 		"full topic":            {map[string]string{"TASMOTA_FULL_TOPIC": "%topic%/x/"}, "TASMOTA_FULL_TOPIC"},
 		"prefixes":              {map[string]string{"TASMOTA_PREFIXES": "cmnd,stat"}, "TASMOTA_PREFIXES"},
 		"base path":             {map[string]string{"BASE_PATH": "/a/../b"}, "BASE_PATH"},
@@ -77,6 +81,18 @@ func TestInvalid(t *testing.T) {
 				t.Errorf("error repeats the password: %v", err)
 			}
 		})
+	}
+}
+
+func TestSeveralBridges(t *testing.T) {
+	cfg, err := load(map[string]string{"TASMOTA_TOPIC": "tasmota_A1B2C3, tasmota_D4E5F6,", "TASMOTA_FULL_TOPIC": "home/%topic%/%prefix%/"})
+	if err != nil || len(cfg.Bridges) != 2 {
+		t.Fatalf("bridges = %v, %v", cfg.Bridges, err)
+	}
+	for i, want := range []string{"home/tasmota_A1B2C3/cmnd/ZbSend", "home/tasmota_D4E5F6/cmnd/ZbSend"} {
+		if got := cfg.Bridges[i].Command("ZbSend"); got != want {
+			t.Errorf("command topic = %s, want %s", got, want)
+		}
 	}
 }
 

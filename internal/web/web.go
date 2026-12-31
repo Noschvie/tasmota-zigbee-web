@@ -90,13 +90,21 @@ type KNX interface {
 	Datapoints(ctx context.Context, search string) ([]knx.Datapoint, error)
 }
 
-// Dependencies of the handler.
-type Dependencies struct {
+// Bridge is a Zigbee bridge. Every page belongs to one.
+type Bridge struct {
+	// Name is the topic, part of the address of the pages if there are several.
+	Name     string
 	State    *state.Store
 	Commands Commands
 	Live     *live.Hub
 	// KNX links devices with group addresses; nil without a KNX gateway.
 	KNX KNX
+}
+
+// Dependencies of the handler.
+type Dependencies struct {
+	// Bridges are the bridges in the order of the menu, at least one.
+	Bridges []Bridge
 	// Auth is the sign-in; nil if it is switched off.
 	Auth *auth.Service
 	// BasePath is the normalised BASE_PATH ("/zigbee", or "" at the root).
@@ -107,8 +115,10 @@ type Dependencies struct {
 	Logger   *slog.Logger
 }
 
+// handler serves the pages of one bridge; those of the sign-in need none.
 type handler struct {
 	Dependencies
+	Bridge
 	assetVersion string
 	// csrfToken protects the actions if the sign-in is switched off. Then there
 	// are no sessions, so one token applies to all browsers: other sites cannot read it. It
@@ -136,9 +146,16 @@ func NewHandler(deps Dependencies) http.Handler {
 		// Browsers apply form-action to the redirect after "Sign out" too.
 		formAction += " " + h.Auth.ProviderOrigin()
 	}
+	private := http.NewServeMux()
+	public.Handle("/", h.requireSession(private))
+	private.HandleFunc("GET "+sessionPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	h.mountBridges(private)
+	return securityHeaders(withBasePath(h.BasePath, mount(h.BasePath, public, http.HandlerFunc(h.healthz))), formAction)
+}
+
+// routes are the pages, actions and the event stream of the bridge.
+func (h *handler) routes() http.Handler {
 	mux := http.NewServeMux()
-	public.Handle("/", h.requireSession(mux))
-	mux.HandleFunc("GET "+sessionPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /events", h.events)
 	mux.HandleFunc("GET /{$}", h.devices)
 	mux.HandleFunc("GET /devices/{device}", h.device)
@@ -191,7 +208,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /map", h.readMap)
 	mux.HandleFunc("POST /pairing", h.permitJoin)
 	mux.HandleFunc("POST /refresh", h.refresh)
-	return securityHeaders(withBasePath(h.BasePath, mount(h.BasePath, public, http.HandlerFunc(h.healthz))), formAction)
+	return mux
 }
 
 // eventStream collects server-sent events and writes them with flush. The
@@ -305,5 +322,5 @@ func assetVersion(version string, start time.Time) string {
 // assetURL returns the URL of a static file with the asset version as query,
 // so browsers load the new file after an update instead of the cached one.
 func assetURL(ctx context.Context, version, p string) templ.SafeURL {
-	return appURL(ctx, p+"?v="+url.QueryEscape(version))
+	return siteURL(ctx, p+"?v="+url.QueryEscape(version))
 }

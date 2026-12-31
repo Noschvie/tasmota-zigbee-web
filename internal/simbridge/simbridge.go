@@ -100,11 +100,7 @@ type Bridge struct {
 // Start listens on address ("127.0.0.1:0" for any port). username and
 // password are the only accepted login; both empty accept everyone.
 func Start(address, topic, username, password string, devices ...Device) (*Bridge, error) {
-	b := &Bridge{Topic: topic, options: map[string]string{}, window: 60 * time.Second}
-	for _, device := range devices {
-		b.devices = append(b.devices, &device)
-	}
-	b.server = mochi.New(&mochi.Options{InlineClient: true, Logger: slog.New(slog.DiscardHandler)})
+	b := &Bridge{server: mochi.New(&mochi.Options{InlineClient: true, Logger: slog.New(slog.DiscardHandler)})}
 	var err error
 	if username == "" {
 		err = b.server.AddHook(new(auth.AllowHook), nil)
@@ -124,7 +120,16 @@ func Start(address, topic, username, password string, devices ...Device) (*Bridg
 		return nil, err
 	}
 	b.address = listener.Address()
-	err = b.server.Subscribe("cmnd/"+topic+"/+", 1, func(_ *mochi.Client, _ packets.Subscription, p packets.Packet) {
+	return b.Another(topic, devices...)
+}
+
+// Another starts one more bridge at the same broker.
+func (b *Bridge) Another(topic string, devices ...Device) (*Bridge, error) {
+	b = &Bridge{Topic: topic, server: b.server, address: b.address, options: map[string]string{}, window: 60 * time.Second}
+	for _, device := range devices {
+		b.devices = append(b.devices, &device)
+	}
+	err := b.server.Subscribe("cmnd/"+topic+"/+", 1, func(_ *mochi.Client, _ packets.Subscription, p packets.Packet) {
 		name := p.TopicName[strings.LastIndex(p.TopicName, "/")+1:]
 		payload := string(p.Payload)
 		go b.command(name, payload) // publishing from the callback could block the broker

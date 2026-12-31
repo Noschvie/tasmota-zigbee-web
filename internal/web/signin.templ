@@ -20,7 +20,7 @@ templ SignInPage(meta PageMeta, view SignInView) {
 			<section class="panel auth-panel" aria-label="Sign in">
 				<h2>Sign in with your account</h2>
 				<p>The sign-in uses Keycloak. This application does not see your password.</p>
-				<a class="button" href={ appURL(ctx, view.LoginURL()) }>Sign in with Keycloak</a>
+				<a class="button" href={ siteURL(ctx, view.LoginURL()) }>Sign in with Keycloak</a>
 			</section>
 		</div>
 	}
@@ -45,7 +45,7 @@ templ ForbiddenPage(meta PageMeta, view ForbiddenView) {
 }
 
 templ signOut(class string) {
-	<form method="post" action={ appURL(ctx, "/auth/logout") } data-sign-out>
+	<form method="post" action={ siteURL(ctx, "/auth/logout") } data-sign-out>
 		<input type="hidden" name="csrf_token" value={ accountFrom(ctx).CSRFToken }/>
 		<button class={ class } type="submit">Sign out</button>
 	</form>
