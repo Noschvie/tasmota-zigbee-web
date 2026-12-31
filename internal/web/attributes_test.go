@@ -35,13 +35,14 @@ func TestHousing(t *testing.T) {
 	for name, test := range map[string]struct {
 		model, attribute, tamper string
 		want                     string // "" for no reading
+		summary                  string // in the device list
 	}{
-		"open":          {"SNZB-04P", "1", "0", open},
-		"closed":        {"SNZB-04P", "0", "0", closed},
-		"not reported":  {"SNZB-04P", "", "0", ""},
-		"other model":   {"TRVZB", "1", "", ""},
-		"zone status":   {"Other", "", "1", open},
-		"zone status 0": {"Other", "", "0", closed},
+		"open":          {"SNZB-04P", "1", "0", open, "Housing tampered with"},
+		"closed":        {"SNZB-04P", "0", "0", closed, "Housing closed"},
+		"not reported":  {"SNZB-04P", "", "0", "", ""},
+		"other model":   {"TRVZB", "1", "", "", ""},
+		"zone status":   {"Other", "", "1", open, ""},
+		"zone status 0": {"Other", "", "0", closed, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := &handler{Dependencies: Dependencies{Location: time.UTC}}
@@ -51,7 +52,10 @@ func TestHousing(t *testing.T) {
 					values = append(values, state.Value{Value: tasmota.Value{Endpoint: 1, Name: name, Text: text}})
 				}
 			}
-			views, _ := h.readingViews(state.Device{ID: id, Model: test.model, Values: values})
+			views, summary := h.readingViews(state.Device{ID: id, Model: test.model, Values: values})
+			if summary != test.summary {
+				t.Errorf("summary %q", summary)
+			}
 			if test.want == "" && len(views) == 0 {
 				return
 			}
