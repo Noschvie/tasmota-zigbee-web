@@ -4,6 +4,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -31,7 +32,7 @@ const (
 )
 
 func (h *handler) meta(title, nav string, events url.Values) PageMeta {
-	return PageMeta{Title: title, Nav: nav, Events: "/events?" + events.Encode(), Version: h.Version, AssetVersion: h.assetVersion, Bridges: h.bridgeLinks(nav)}
+	return PageMeta{Title: title, Nav: nav, Events: "/events?" + events.Encode(), Version: h.Version, AssetVersion: h.assetVersion, Bridges: h.bridgeTree(nav, events.Get("device"))}
 }
 
 func (h *handler) devices(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +128,15 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	defer sub.Unsubscribe()
 
+	// Ends the subscriptions of the other bridges with the stream.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	others, err := h.watchBridges(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream")
 	header.Set("Cache-Control", "no-store")
@@ -148,16 +158,15 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// The menu also shows the state of the other bridges, whose changes do not
-	// wake this stream: the heartbeat looks for them.
-	menu := ""
+	lastTree := ""
 	sendBridges := func() {
-		links := h.bridgeLinks(nav)
-		if len(links) == 0 {
+		tree := h.bridgeTree(nav, id)
+		if len(tree) == 0 {
 			return
 		}
-		if html := stream.render(bridgeList(links)); stream.err == nil && html != menu {
-			menu = html
+		// Most reports change nothing in it.
+		if html := stream.render(bridgeTree(tree)); stream.err == nil && html != lastTree {
+			lastTree = html
 			stream.event("bridges", html)
 		}
 	}
@@ -181,6 +190,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-ping.C:
 			stream.text(": ping\n\n")
+		case <-others:
 			sendBridges()
 		case <-numbers:
 			sendRegion()
@@ -189,10 +199,10 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			change := sub.Take()
+			sendBridges()
 			switch {
 			case change.Bridge: // all controls are locked or unlocked with the bridge
 				sendBridge()
-				sendBridges()
 				last = "" // single rows may have been sent since
 				sendRegion()
 			case page == pageDevices:
