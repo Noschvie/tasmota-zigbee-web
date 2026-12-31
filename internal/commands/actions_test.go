@@ -337,3 +337,30 @@ func TestStats(t *testing.T) {
 		t.Errorf("again: %+v", again)
 	}
 }
+
+// A battery device that does not answer is asleep rather than broken.
+func TestSleepingDevice(t *testing.T) {
+	battery := []tasmota.Value{{Endpoint: 1, Name: "BatteryPercentage", Text: "80"}}
+	const hint = "No answer: the device is probably asleep. Press its button briefly, then try again right away."
+	for name, test := range map[string]struct {
+		input  []string
+		values []tasmota.Value
+		want   string
+	}{
+		"battery reported":     {nil, battery, hint},
+		"battery cluster":      {[]string{"0x0000", "0x0001", "0x0500"}, nil, hint},
+		"switch with cluster":  {[]string{"0x0001", "0x0006"}, nil, "No answer from the device."},
+		"nothing on a battery": {[]string{"0x0000"}, nil, "No answer from the device."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := startWith(t, state.ClusterTable{quiet: {1: {Input: test.input}}}, nil)
+			f.store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", Endpoints: []int{1}, Values: test.values})
+			if got := f.run(t, quiet, f.ReadBindings(quiet)); got.Error != test.want {
+				t.Errorf("bindings: %+v", got)
+			}
+			if got := f.run(t, quiet, f.Probe(quiet)); got.Error != test.want {
+				t.Errorf("probe: %+v", got)
+			}
+		})
+	}
+}

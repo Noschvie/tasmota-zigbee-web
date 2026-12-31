@@ -179,7 +179,8 @@ shows nothing until you press "Read", and forgets it with a restart of the progr
   between a remote control and a lamp or a group, the remote control works directly, also without the bridge. Without a
   binding to the bridge, the bridge does not notice changes made elsewhere, and the status sent to KNX is missing them too.
 - Not every device lists its bindings. A binding to a device that the bridge does not know cannot be removed here.
-- A battery device only answers while it is awake. Press its button right before.
+- A battery device only answers while it is awake. Press its button briefly right before; holding it can start pairing.
+  If it does not answer, the page says that it is probably asleep. That is no fault: it still sends its own reports.
 
 ### Groups and scenes
 
