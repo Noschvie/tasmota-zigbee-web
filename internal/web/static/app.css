@@ -804,6 +804,12 @@ a.device-name { color: var(--accent-fg); }
    nothing moves when a command starts or ends. */
 .state-line { min-height: calc(var(--fs-small) * var(--lh-body)); font-size: var(--fs-small); }
 .power > .state-line { width: 0; min-width: 100%; }
+/* Without a switch the values are in the middle of the row, and "Running…"
+   appears next to them instead of below. A phone has no room for that. */
+@media (min-width: 45rem) {
+	.power.values-only { flex-wrap: nowrap; }
+	.power.values-only > .state-line { min-width: 0; white-space: nowrap; }
+}
 .command-state.failed { max-width: 34ch; color: var(--bad); }
 @media (max-width: 56.25rem) {
 	.col-address { display: none; }

@@ -93,8 +93,14 @@ func (h *handler) readingViews(d state.Device) (views []ReadingView, summary str
 				view.Label += fmt.Sprintf(" (endpoint %d)", value.Endpoint)
 			}
 			views = append(views, view)
-			if r.short {
+			switch {
+			case r.short:
 				short = append(short, view.Text)
+			case r.name == "Tamper" && name != r.name:
+				// Only for models known to have a contact in the housing: others
+				// report the bit of the zone status without having one. The
+				// label tells it from the contact of the door.
+				short = append(short, r.label+" "+strings.ToLower(view.Text))
 			}
 		}
 	}

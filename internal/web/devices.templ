@@ -83,7 +83,7 @@ templ deviceRow(device DeviceView) {
 			if device.IEEEAddress == "" {
 				<span class="command-state">Waiting for device details</span>
 			} else {
-				<div class="power">
+				<div class={ "power", templ.KV("values-only", !device.Switchable && device.Readings != "") }>
 					if device.Switchable {
 						@powerSwitch(device, "closest tr")
 					}
