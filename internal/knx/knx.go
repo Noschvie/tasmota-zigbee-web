@@ -512,14 +512,14 @@ func (m *Module) follow(ctx context.Context, s *session, all bool) error {
 
 // resolve asks the gateway for the datapoints of the links, unless they are
 // known and all is false. A link that only has an address gets its datapoint,
-// and one whose datapoint has a new address gets that. The ETS ID is added to
-// links of older versions when all is true.
+// and one whose datapoint has a new address gets that. The DatapointID is
+// added to links of older versions when all is true.
 func (m *Module) resolve(ctx context.Context, all bool) error {
 	m.mu.Lock()
 	answers := map[Ref]datapoint{}
 	for _, link := range m.links {
 		for _, ref := range link.refs() {
-			if all || ref.Datapoint == "" || m.addresses[ref.Address].point.ID != ref.Datapoint {
+			if all || ref.ID == "" || m.addresses[ref.Address].point.ID != ref.ID {
 				answers[*ref] = datapoint{}
 			}
 		}
@@ -552,7 +552,7 @@ func (m *Module) resolve(ctx context.Context, all bool) error {
 		for _, ref := range link.refs() {
 			old := *ref
 			if point := answers[old]; point.ID != "" {
-				*ref = Ref{Datapoint: point.ID, ETS: point.Meta.ETS, Address: point.Meta.GA}
+				*ref = Ref{ID: point.ID, DatapointID: point.Meta.DatapointID, Address: point.Meta.GA}
 			}
 			refs[old] = *ref
 		}

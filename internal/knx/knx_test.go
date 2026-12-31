@@ -538,9 +538,9 @@ func TestRemovedDeviceLosesItsLink(t *testing.T) {
 	}
 }
 
-// Files of older versions do not have the ID of ETS.
-func TestETSIDIsAdded(t *testing.T) {
-	f := start(t, Links{lamp: {Switch: Ref{Datapoint: "id-1-1-1", Address: "1/1/1"}}}, nil)
+// Files of older versions do not have it.
+func TestDatapointIDIsAdded(t *testing.T) {
+	f := start(t, Links{lamp: {Switch: Ref{ID: "id-1-1-1", Address: "1/1/1"}}}, nil)
 	want := Links{lamp: {Switch: Ref{"id-1-1-1", "GA-1-1-1", "1/1/1"}}}
 	f.eventually(t, "saved with the ID", func() bool { return reflect.DeepEqual(f.saved(), want) })
 }

@@ -86,22 +86,36 @@ func TestGroups(t *testing.T) {
 	}
 }
 
-// Files of older versions have group addresses instead of datapoints.
 func TestKNX(t *testing.T) {
-	dir := t.TempDir()
-	old := `{"version":1,"links":{"0x000D6F00AABBCCDD":{"switch":"1/1/1","onBrightness":20}}}`
-	if err := os.WriteFile(filepath.Join(dir, "knx.json"), []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	want := knx.Links{"0x000D6F00AABBCCDD": {Switch: knx.At("1/1/1"), OnBrightness: 20}}
-	for range 2 { // the old file, then a new one
-		if got, err := KNX(dir).Load(); err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("loaded %v, %v, want %v", got, err, want)
-		}
-		want = knx.Links{"0x000D6F00AABBCCDD": {Switch: knx.Ref{Datapoint: "id", ETS: "GA-417", Address: "1/1/1"}}}
-		if err := KNX(dir).Save(want); err != nil {
-			t.Fatal(err)
-		}
+	const id = "0x000D6F00AABBCCDD"
+	for name, test := range map[string]struct {
+		ref  string
+		want knx.Ref
+	}{
+		"only an address": {`"1/1/1"`, knx.At("1/1/1")},
+		"old names":       {`{"datapoint":"id","address":"1/1/1"}`, knx.Ref{ID: "id", Address: "1/1/1"}},
+		"new names":       {`{"id":"id","datapointId":"GA-417","ga":"1/1/1"}`, knx.Ref{ID: "id", DatapointID: "GA-417", Address: "1/1/1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "knx.json")
+			if err := os.WriteFile(file, []byte(`{"version":1,"links":{"`+id+`":{"switch":`+test.ref+`,"onBrightness":20}}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			want := knx.Links{id: {Switch: test.want, OnBrightness: 20}}
+			for range 2 { // the file, then what was saved
+				if got, err := KNX(dir).Load(); err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("loaded %v, %v, want %v", got, err, want)
+				}
+				if err := KNX(dir).Save(want); err != nil {
+					t.Fatal(err)
+				}
+			}
+			saved, err := os.ReadFile(file)
+			if err != nil || !strings.Contains(string(saved), `"ga": "1/1/1"`) || strings.Contains(string(saved), `"address"`) {
+				t.Errorf("saved %s, %v", saved, err)
+			}
+		})
 	}
 }
 

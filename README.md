@@ -262,15 +262,16 @@ A link refers to the datapoint in the gateway; the group address is an attribute
 the link follows after the import into the gateway, and the page shows the new address after at most 24 minutes. If the
 datapoint is gone, for example after a change to another ETS project, the panel says so, and the address must be chosen again.
 
-The links are kept in `knx.json` in `DATA_DIR`. Each address is stored with the ID of its datapoint in the gateway, which
-is the one that counts, and with the ID from the ETS export, which is only there for information:
+The links are kept in `knx.json` in `DATA_DIR`. The names in it are those of the gateway API: `id` is the datapoint in the
+gateway and the one that counts. `datapointId`, the ID from the ETS export, is only there for information, and `ga` is the
+last known group address:
 
 ```json
-"switch": { "datapoint": "a0744285-…", "etsId": "GA-417", "address": "1/2/3" }
+"switch": { "id": "a0744285-…", "datapointId": "GA-417", "ga": "1/2/3" }
 ```
 
-The links are deleted when the device is removed here. What is missing in files of older versions is added with the first
-connection to the gateway.
+The links are deleted when the device is removed here. Files of older versions are converted with the first connection to
+the gateway. After that, older versions of the app do not find the links in them; keep a copy if you may want to go back.
 
 ### Removing a device
 
