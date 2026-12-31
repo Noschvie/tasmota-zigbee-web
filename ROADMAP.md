@@ -6,7 +6,8 @@ described in the [README](README.md).
 ## Done
 
 All functions below are tested against a simulated bridge, KNX gateway and Keycloak. "Confirmed" means that a function
-also worked with real hardware, so far two Tasmota bridges and one dimmable lamp, and one KNX bus with its gateway.
+also worked with real hardware, so far two Tasmota bridges, one dimmable lamp and one door sensor, and one KNX bus with its
+gateway.
 
 | Function | Real hardware |
 |---|---|
@@ -15,8 +16,10 @@ also worked with real hardware, so far two Tasmota bridges and one dimmable lamp
 | Choosing the lamp type, which hides controls the lamp does not have | Confirmed |
 | Switching and dimming a lamp | Confirmed |
 | Setting the color temperature | Not confirmed yet |
-| Pairing, renaming, probing and removing devices | Not confirmed yet |
-| Sensor readings, reading and writing attributes | Not confirmed yet |
+| Pairing and removing devices | Confirmed |
+| Renaming and probing devices | Not confirmed yet |
+| Sensor readings: contact of a door sensor | Confirmed |
+| Other sensor readings, reading and writing attributes | Not confirmed yet |
 | Groups and scenes | Not confirmed yet |
 | Reporting and bindings | Not confirmed yet |
 | Map of the network | Confirmed |
