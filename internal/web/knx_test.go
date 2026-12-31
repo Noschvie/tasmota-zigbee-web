@@ -105,6 +105,34 @@ func TestKNX(t *testing.T) {
 	}
 }
 
+func TestKNXContacts(t *testing.T) {
+	_, store, fake, hub := setup(t, "")
+	module := &fakeKNX{}
+	handler := NewHandler(Dependencies{Bridges: []Bridge{{State: store, Commands: fake, Live: hub, KNX: module}}, Logger: slog.New(slog.DiscardHandler)})
+	const path = "/devices/0x0000000000000002"
+	report := func(model string, values ...tasmota.Value) {
+		store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: "0x0000000000000002", Name: "Door", Model: model,
+			Values: append(values, tasmota.Value{Endpoint: 1, Name: "BatteryPercentage", Text: "90"})})
+	}
+	report("Other")
+	lacks(t, get(handler, path).Body.String(), `aria-label="KNX"`)
+	report("Other", tasmota.Value{Endpoint: 1, Name: "Contact", Text: "1"})
+	fields := get(handler, path+"/knx").Body.String()
+	contains(t, fields, `name="contact"`)
+	lacks(t, fields, `name="switch"`, `name="housing"`, `name="brightness"`)
+	report("SNZB-04P") // known by its model, also before a report
+	contains(t, get(handler, path+"/knx").Body.String(), `name="contact"`, `name="housing"`)
+
+	form := url.Values{"csrf_token": {token(t, get(handler, path).Body.String())}, "contact": {"1/2/1"}, "housing": {"1/2/2"}}
+	w := postFrom(handler, "live", path+"/knx", form)
+	if want := (knx.Link{Contact: knx.At("1/2/1"), Housing: knx.At("1/2/2")}); w.Code != 202 || module.link.Link != want {
+		t.Errorf("status %d, link %+v", w.Code, module.link.Link)
+	}
+	module.link.ContactState = knx.AddressStatus{Address: "1/2/1", Value: "Open (1)"}
+	module.link.HousingState = knx.AddressStatus{Address: "1/2/2", Value: "Closed (0)"}
+	contains(t, get(handler, path).Body.String(), "1/2/1", "Open (1)", "1/2/2", "Closed (0)")
+}
+
 func TestKNXDatapoints(t *testing.T) {
 	_, store, fake, hub := setup(t, "")
 	module := &fakeKNX{points: []knx.Datapoint{

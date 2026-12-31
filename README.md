@@ -215,7 +215,8 @@ have left some time ago. The map is not stored and must be read again after a re
 ### KNX
 
 With the [Semantic KNX Gateway](https://github.com/Noschvie/semantic-knx-gateway), KNX group addresses can control a
-device and show its state. The page of the device has a panel "KNX" for up to five addresses:
+device and show its state. The page of the device has a panel "KNX" with an address for each function of the
+device:
 
 | Function | Data type | Direction |
 |---|---|---|
@@ -224,6 +225,8 @@ device and show its state. The page of the device has a panel "KNX" for up to fi
 | Brightness | 5.001 | from KNX; 0 % switches off, other values switch on |
 | Dimming | 3.007 | from KNX; long key press: from the start telegram until the stop telegram |
 | Brightness status | 5.001 | to KNX; 0 % while the lamp is off |
+| Contact | 1.019 | to KNX; contact of a door or window |
+| Housing | 1.005 or 1.019 | to KNX; contact in the housing of a sensor |
 
 "Brightness when switched on" is optional: every telegram that switches on then sets this brightness, also if the lamp is
 on already. Without it, the lamp decides, usually for the last brightness. Switching on the pages is not affected.
@@ -232,6 +235,10 @@ Dimming moves the brightness evenly, about ten seconds from dark to bright, unti
 also switches the lamp on; darker ends at the lowest brightness and does not switch it off. The lamp moves by itself, so a
 lost "stop" does no harm: it ends at the limit. The page and the brightness status show the new value after the movement.
 Set the push button to dimming with start and stop; step telegrams (like 12.5 %) move the brightness by that step.
+
+Contact and housing are sent as 1 for open and 0 for closed. If the address has the data type 1.009 in ETS, it is the
+other way round, as KNX defines it. The bridge does not store contacts: after a start of the program, nothing is sent
+until the sensor reports again, and KNX keeps the last value. A change while the program is not running is missed until then.
 
 The fields of the dialog offer the group addresses of the gateway, searchable by name, address and data type. The list
 only has addresses whose data type fits or is not known. It is at most one minute old. An address can also be typed.
@@ -242,7 +249,7 @@ control the devices, but no status is sent. All addresses must be part of the ET
 - Only new telegrams count. Nothing is switched after a start or a reconnect, and telegrams during an interruption are
   lost. If the device is busy, only the last telegram is carried out, and not later than after 10 seconds. Dimming does
   not wait.
-- The status is what the device has reported. It is sent when it changes and once after the start.
+- The status is what the device has reported. It is sent when it changes and once after the start, as soon as it is known.
 - A status needs an address of its own, so that it can never act as a command. Several devices can follow one command.
 - The gateway only allows to follow an address after it has seen a telegram on it. For a new address the first telegram
   is therefore lost; the panel says "Waiting" until then, and follows at the latest 30 seconds after it.
