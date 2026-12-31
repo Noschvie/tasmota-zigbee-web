@@ -865,14 +865,24 @@ func (m *Module) sendStatus(ctx context.Context) {
 	}
 }
 
+// sendChanges looks at the connection and at each device only once. Otherwise a
+// change in between would send the brightness before the switch status. What
+// changes meanwhile wakes sendStatus again.
 func (m *Module) sendChanges(ctx context.Context) (ok bool) {
 	m.mu.Lock()
-	links := m.links // replaced, never changed
+	links, connected := m.links, m.status.Connected // links are replaced, never changed
 	m.mu.Unlock()
+	if !connected {
+		return true
+	}
 	ok = true
 	for _, id := range slices.SortedFunc(maps.Keys(links), device.compare) {
+		device, _, known := m.device(id)
+		if !known {
+			continue
+		}
 		for _, address := range links[id].status() {
-			if !m.sendValue(ctx, id, links[id], address) {
+			if !m.sendValue(ctx, id, device, links[id], address) {
 				ok = false
 			}
 		}
@@ -880,12 +890,8 @@ func (m *Module) sendChanges(ctx context.Context) (ok bool) {
 	return ok
 }
 
-func (m *Module) sendValue(ctx context.Context, id device, link Link, name string) (ok bool) {
-	device, _, known := m.device(id)
-	if !known {
-		return true
-	}
-	value, shown := statusValue(device, link, name)
+func (m *Module) sendValue(ctx context.Context, id device, reported state.Device, link Link, name string) (ok bool) {
+	value, shown := statusValue(reported, link, name)
 	m.mu.Lock()
 	skip := value == "" || value == m.sent[name] || !m.status.Connected || m.links[id] != link
 	m.mu.Unlock()
