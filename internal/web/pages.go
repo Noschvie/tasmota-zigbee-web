@@ -153,8 +153,9 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	sendBridge := func() {
 		bridge := newBridgeView(h.State.Bridge())
 		stream.component("bridge", statusSegments(bridge))
-		if page == pageDevices {
-			stream.component("bridge-line", bridgeLine(bridge))
+		switch page {
+		case pageDevices, pageMap, pagePairing, pageService: // elsewhere it is part of the region
+			stream.component("bridge-line", bridgeLine(page, bridge))
 		}
 	}
 

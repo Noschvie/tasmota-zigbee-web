@@ -8,18 +8,18 @@ templ DevicesPage(meta PageMeta, view DevicesView) {
 		<div class="page-heading">
 			<div>
 				<h1>Devices</h1>
-				@bridgeLine(view.Bridge)
+				@bridgeLine(pageDevices, view.Bridge)
 			</div>
 		</div>
 		@devicesLive(view)
 	}
 }
 
-// bridgeLine names the bridge and links to its own web interface (event
-// "bridge-line").
-templ bridgeLine(bridge BridgeView) {
+// bridgeLine names the bridge in the heading of a page and links to its own web
+// interface (event "bridge-line" where the heading is not in the live region).
+templ bridgeLine(page string, bridge BridgeView) {
 	<p class="subtitle bridge-line" id="bridge-line">
-		<span>Zigbee devices of the bridge <span class="bridge-name">{ bridge.Name }</span></span>
+		<span>{ bridgeLead(page) } <span class="bridge-name">{ bridge.Name }</span></span>
 		if bridge.Hostname != "" {
 			<span class="bridge-host">{ bridge.Hostname }</span>
 		}

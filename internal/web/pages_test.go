@@ -258,7 +258,13 @@ func TestBridgeAddress(t *testing.T) {
 	}
 	network := tasmota.Network{Hostname: "tasmota-<1>", IPAddress: "192.0.2.10", WebServer: true}
 	store.UpdateBridge(func(b *state.Bridge) { b.Network = network })
-	contains(t, get(handler, "/").Body.String(), "tasmota-&lt;1&gt;", link)
+	for _, path := range []string{"/", lampPath, "/groups", "/groups/7", "/map", "/pairing", "/service"} {
+		body := get(handler, path).Body.String()
+		contains(t, body, `<span class="bridge-name">bridge</span>`, "tasmota-&lt;1&gt;", link)
+		if n := strings.Count(body, `id="bridge-line"`); n != 1 {
+			t.Errorf("%s names the bridge %d times", path, n)
+		}
+	}
 	network.WebServer = false
 	store.UpdateBridge(func(b *state.Bridge) { b.Network = network })
 	body := get(handler, "/").Body.String()

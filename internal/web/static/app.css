@@ -830,12 +830,13 @@ a.device-name { color: var(--accent-fg); }
 .button:disabled { border-color: var(--line); background: var(--surface-soft); color: var(--subtle); cursor: not-allowed; }
 @media (hover: hover) { .button:disabled:hover { filter: none; } }
 .hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.groups-hint { margin-bottom: 12px; }
 .panel-grid > .panel { min-width: 0; }
 .panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px 10px 17px; }
 .panel-heading + .empty-hint { padding-top: 0; }
 .card-value { font-size: var(--fs-word); font-weight: 600; letter-spacing: -.015em; }
 .tile-title { color: var(--muted); }
-.panel .tile-title { margin-bottom: 7px; font-size: var(--fs-meta); font-weight: 500; }
+.panel .tile-title { font-size: var(--fs-meta); font-weight: 500; }
 .field-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 16px; margin: 12px 0 0; font-size: var(--fs-meta); }
 .field-list dt { color: var(--muted); }
 .field-list dd { margin: 0; color: var(--ink); font-family: var(--font-mono), monospace; overflow-wrap: anywhere; }
@@ -862,6 +863,9 @@ a.device-name { color: var(--accent-fg); }
 .device-title .crumbs { flex: none; margin: 0; }
 .device-title h1 { margin: 0; }
 .device-facts { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 2px 0 0; padding: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; list-style: none; }
+.device-meta { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 2px; }
+.device-meta .device-facts { margin: 0; }
+.device-meta .bridge-line { font-size: var(--fs-meta); }
 .device-details .panel-heading { padding: 0; }
 .device-details .state-line { margin-top: 4px; }
 @media (min-width: 45rem) {
@@ -880,7 +884,13 @@ a.device-name { color: var(--accent-fg); }
 		padding: 0 max(var(--page-pad), calc((100% - var(--container)) / 2 + var(--page-pad)));
 		border-bottom: 1px solid var(--line);
 	}
-	.device-heading > div:first-child { min-width: 0; }
+	.device-heading > div:first-child { min-width: 0; flex: 1; container-type: inline-size; }
+	.device-meta, .device-meta .bridge-line { flex-wrap: nowrap; white-space: nowrap; }
+	.device-meta .device-facts { min-width: 0; }
+	.device-meta .bridge-line > * { flex: none; }
+	.device-meta .bridge-line > :first-child { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+	/* The line has no room for everything: the IP address is enough. */
+	@container (max-width: 46rem) { .device-meta .bridge-host:nth-child(2):not(:last-child) { display: none; } }
 	.device-title h1, .device-facts li:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.device-facts { flex-wrap: nowrap; }
 	.device-facts li { flex: none; }
@@ -970,8 +980,14 @@ a.device-name { color: var(--accent-fg); }
 .pairing > div:first-child { flex: 1 1 280px; }
 .pairing .hint { margin-top: 4px; }
 .countdown { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.panel-grid.service-panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.panel-grid.service-panels.four { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
+/* Two tiles side by side, on a phone one; a third one takes the whole line. */
+.service-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin-bottom: 13px; }
+.service-panels > .panel { min-width: 0; margin: 0; padding: 12px 17px; }
+.service-panels > .panel:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.tile-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.tile-head .card-value { font-size: var(--fs-body); }
+.service-panels .field-list { gap: 3px 16px; margin-top: 8px; }
+@media (max-width: 44.99rem) { .service-panels { grid-template-columns: minmax(0, 1fr); } }
 
 dialog.dialog {
 	width: min(460px, calc(100vw - 32px));
@@ -1044,7 +1060,7 @@ dialog.dialog::backdrop { background: var(--backdrop); }
 	.device-details .field-list { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
 }
 @media (max-width: 56.25rem) {
-	.panel-grid, .panel-grid.service-panels, .panel-grid.service-panels.four { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+	.panel-grid { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
 }
 @media (max-width: 56.25rem) {
 	.col-read { display: none; }

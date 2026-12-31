@@ -13,7 +13,7 @@ confirmed with real hardware, what comes next and what is on hold.
 
 | Page | Content |
 |---|---|
-| Devices | Name of the bridge (its `DeviceName`, otherwise the topic), its host name and IP address with a link to the Tasmota web interface, all devices with their state, power switch or readings |
+| Devices | All devices with their state, power switch or readings |
 | Device | Readings, power, brightness, color temperature, name, addresses, KNX group addresses, attributes, reporting, bindings, endpoints and clusters, probe, removal |
 | Groups | All groups with their devices, scenes and a power switch; new groups |
 | Group | Power, brightness and color temperature of all its devices, adding and removing devices, scenes |
@@ -21,6 +21,8 @@ confirmed with real hardware, what comes next and what is on hold.
 | Pairing | Opens the network for 60 seconds and lists the devices that join |
 | Service | Device name and topic of the bridge, state of broker, bridge and KNX gateway, running and failed commands |
 
+The heading of every page names the bridge (its `DeviceName`, otherwise the topic), with its host name and its IP address
+as a link to the Tasmota web interface. On the page of a device, the host name is left out where the line is too short.
 All pages follow the bridge live.
 
 ## Start

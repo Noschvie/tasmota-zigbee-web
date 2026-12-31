@@ -10,7 +10,7 @@ templ MapPage(meta PageMeta, view MapView) {
 		<div class="page-heading">
 			<div>
 				<h1>Map</h1>
-				<p class="subtitle">Which devices of the Zigbee network hear each other, and how well.</p>
+				@bridgeLine(pageMap, view.Bridge)
 			</div>
 		</div>
 		@mapLive(view)
