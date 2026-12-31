@@ -45,6 +45,9 @@ func main() {
 		simbridge.Device{Short: "0x3B07", IEEE: "0x000D6F00AABBCC06", Name: "Hallway motion", Model: "PIR", Manufacturer: "Example",
 			LinkQuality: 64, Values: map[string]any{"Occupancy": 1, "Illuminance": 120, "BatteryPercentage": 55},
 			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001", "0x0400", "0x0406"}, Output: []string{}}}},
+		simbridge.Device{Short: "0x7C31", IEEE: "0x000D6F00AABBCC09", Name: "Front door", Model: "SNZB-04P", Manufacturer: "eWeLink",
+			LinkQuality: 144, Values: map[string]any{"BatteryPercentage": 100},
+			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001", "0x0500", "0xFC11"}, Output: []string{}}}},
 		simbridge.Device{Short: "0x6E44", IEEE: "0x000D6F00AABBCC08", Name: "Wall remote", Model: "Remote", Manufacturer: "Example",
 			LinkQuality: 73, Values: map[string]any{"BatteryPercentage": 91},
 			Endpoints: []simbridge.Endpoint{{ID: 1, Input: []string{"0x0000", "0x0001"}, Output: []string{"0x0005", "0x0006", "0x0008"}}},
@@ -90,6 +93,15 @@ func main() {
 	second.SetOption("DeviceName", "Zigbee Bridge Garage")
 	second.Delay = bridge.Delay
 	fmt.Printf("simulated bridges tasmota_sim and tasmota_sim2 on mqtt://%s\n", bridge.Address())
+
+	go func() { // someone goes through the front door
+		for open := 1; ; open = 1 - open {
+			time.Sleep(20 * time.Second)
+			for _, value := range []string{fmt.Sprintf(`"ZoneStatus":%d,"Contact":%d`, open, open), `"FC11/2000":0`} {
+				bridge.Publish("tele", "SENSOR", `{"ZbReceived":{"0x7C31":{"Device":"0x7C31",`+value+`,"Endpoint":1,"LinkQuality":144}}}`, false)
+			}
+		}
+	}()
 
 	// SIGUSR1 and SIGUSR2 take the first bridge offline and online again.
 	signals := make(chan os.Signal, 1)

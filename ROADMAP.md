@@ -28,6 +28,7 @@ gateway.
 | KNX: setting the brightness (data type 5.001) and sending its status to the bus | Not confirmed yet |
 | KNX: brightness when switched on | Not confirmed yet |
 | KNX: datapoints chosen from a list | Confirmed |
+| KNX: sending the contact and the housing of a door sensor to the bus | Not confirmed yet |
 | Sending the log to a syslog server | Confirmed |
 | Sign-in with Keycloak | Not confirmed yet |
 | Several bridges in one installation | Confirmed |

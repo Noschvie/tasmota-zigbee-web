@@ -29,7 +29,7 @@ templ knxPanel(device DeviceView, view KNXView) {
 			</div>
 		</div>
 		if !view.Linked {
-			<p class="empty-hint">Not linked. Group addresses let KNX push buttons and visualizations control this device.</p>
+			<p class="empty-hint">Not linked. Group addresses connect this device with KNX push buttons and visualizations.</p>
 		} else {
 			if view.Problem != "" {
 				<p class="knx-note failed" role="alert">No connection to the KNX gateway: { view.Problem }</p>
@@ -102,12 +102,13 @@ const (
 	useDimming    = "dimming"
 )
 
-// knxFields are the fields of the dialog. Without a brightness, only switching
-// can be linked.
-templ knxFields(link knx.LinkStatus, dimmable bool) {
-	@knxField("switch", "Switch, from KNX (1.001)", useSwitch, link.SwitchState)
-	@knxField("switch-status", "Switch status, to KNX (1.001)", useSwitch, link.SwitchStatusState)
-	if dimmable {
+// knxFields are the fields of the dialog, for what the device can do.
+templ knxFields(link knx.LinkStatus, fields KNXFields) {
+	if fields.Switchable {
+		@knxField("switch", "Switch, from KNX (1.001)", useSwitch, link.SwitchState)
+		@knxField("switch-status", "Switch status, to KNX (1.001)", useSwitch, link.SwitchStatusState)
+	}
+	if fields.Dimmable {
 		<label class="field">
 			<span>Brightness when switched on, in percent (optional)</span>
 			<input type="text" name="on-brightness" value={ onBrightness(link.Link) } inputmode="numeric" maxlength="3" autocomplete="off"/>
@@ -115,6 +116,15 @@ templ knxFields(link knx.LinkStatus, dimmable bool) {
 		@knxField("brightness", "Brightness in percent, from KNX (5.001)", useBrightness, link.BrightnessState)
 		@knxField("dimming", "Dimming with a long key press, from KNX (3.007)", useDimming, link.DimmingState)
 		@knxField("brightness-status", "Brightness status, to KNX (5.001)", useBrightness, link.BrightnessStatusState)
+	}
+	if fields.Contact {
+		@knxField("contact", "Contact of the door or window, to KNX (1.019)", useSwitch, link.ContactState)
+	}
+	if fields.Housing {
+		@knxField("housing", "Housing of the sensor, to KNX (1.005 or 1.019)", useSwitch, link.HousingState)
+	}
+	if fields.Contact || fields.Housing {
+		<p class="hint">Open is sent as 1 and closed as 0. With the data type 1.009 it is the other way round, as KNX defines it.</p>
 	}
 	<p class="hint">Leave out what you do not need; empty fields end the link. A status needs an address of its own, which nothing else writes to.</p>
 }

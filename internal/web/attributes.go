@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,19 +50,10 @@ var readings = []reading{
 	{name: "BatteryLow", label: "Battery state", off: "OK", on: "Low"},
 }
 
-// housingAttribute is the contact in the housing of the Sonoff models below.
-// Tasmota has no name for it. The attribute belongs to the manufacturer: in other
-// models the same number means something else, e.g. in the valve TRVZB.
-const housingAttribute = "FC11/2000"
-
-var housingModels = []string{"SNZB-04P", "SNZB-04PR2", "SNZT-04P"}
-
 // attribute returns the name of the attribute with the reading of a device.
-// The housing models do not use the tamper bit of the zone status for it, so
-// that bit is left out (as in Zigbee2MQTT); it would always say "Closed".
 func (r reading) attribute(d state.Device) string {
-	if r.name == "Tamper" && slices.Contains(housingModels, d.Model) {
-		return housingAttribute
+	if r.name == "Tamper" {
+		return d.HousingAttribute()
 	}
 	return r.name
 }
