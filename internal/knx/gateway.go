@@ -207,8 +207,9 @@ type datapoint struct {
 		Title string `json:"title"`
 	} `json:"attributes"`
 	Meta struct {
-		GA  string `json:"ga"`
-		DPT string `json:"dpt"`
+		DatapointID string `json:"datapointId"`
+		GA          string `json:"ga"`
+		DPT         string `json:"dpt"`
 	} `json:"meta"`
 }
 
@@ -216,8 +217,8 @@ type datapoint struct {
 // address if the datapoint is not known yet.
 func (c *client) lookup(ctx context.Context, ref Ref) (datapoint, error) {
 	query, missing := url.Values{"filter[ga]": {ref.Address}}, errNoAddress
-	if ref.Datapoint != "" {
-		query, missing = url.Values{"filter[datapointId]": {ref.Datapoint}}, errNoDatapoint
+	if ref.ID != "" {
+		query, missing = url.Values{"filter[datapointId]": {ref.ID}}, errNoDatapoint
 	}
 	var answer struct {
 		Data []datapoint `json:"data"`
@@ -226,7 +227,7 @@ func (c *client) lookup(ctx context.Context, ref Ref) (datapoint, error) {
 		return datapoint{}, err
 	}
 	for _, point := range answer.Data {
-		if point.ID == "" || ref.Datapoint != "" && point.ID != ref.Datapoint || ref.Datapoint == "" && point.Meta.GA != ref.Address {
+		if point.ID == "" || ref.ID != "" && point.ID != ref.ID || ref.ID == "" && point.Meta.GA != ref.Address {
 			continue
 		}
 		address, err := parseAddress(point.Meta.GA)

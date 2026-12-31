@@ -490,7 +490,7 @@ func TestSetLink(t *testing.T) {
 	if err := f.SetLink(lamp, Link{Switch: At(" 01/1/001 "), SwitchStatus: At("1/1/2")}); err != nil {
 		t.Fatal(err)
 	}
-	want := Links{lamp: {Switch: Ref{"id-1-1-1", "1/1/1"}, SwitchStatus: Ref{"id-1-1-2", "1/1/2"}}}
+	want := Links{lamp: {Switch: Ref{"id-1-1-1", "GA-1-1-1", "1/1/1"}, SwitchStatus: Ref{"id-1-1-2", "GA-1-1-2", "1/1/2"}}}
 	f.eventually(t, "saved with the datapoints", func() bool { return reflect.DeepEqual(f.saved(), want) })
 	f.following(t, "1/1/1") // without a new connection
 	f.written(t, simknx.Write{Address: "1/1/2", Value: "0"})
@@ -538,6 +538,13 @@ func TestRemovedDeviceLosesItsLink(t *testing.T) {
 	}
 }
 
+// Files of older versions do not have it.
+func TestDatapointIDIsAdded(t *testing.T) {
+	f := start(t, Links{lamp: {Switch: Ref{ID: "id-1-1-1", Address: "1/1/1"}}}, nil)
+	want := Links{lamp: {Switch: Ref{"id-1-1-1", "GA-1-1-1", "1/1/1"}}}
+	f.eventually(t, "saved with the ID", func() bool { return reflect.DeepEqual(f.saved(), want) })
+}
+
 func TestDatapointGetsAnotherAddress(t *testing.T) {
 	f := start(t, Links{lamp: full}, nil)
 	f.following(t, "1/1/1")
@@ -551,7 +558,7 @@ func TestDatapointGetsAnotherAddress(t *testing.T) {
 	})
 
 	f.gateway.Restart()
-	want := Link{Switch: Ref{"id-1-1-1", "1/1/2"}, SwitchStatus: Ref{"id-1-1-2", "7/1/2"}, Brightness: Ref{"id-1-1-3", "1/1/3"}, BrightnessStatus: Ref{"id-1-1-4", "1/1/4"}}
+	want := Link{Switch: Ref{"id-1-1-1", "GA-1-1-1", "1/1/2"}, SwitchStatus: Ref{"id-1-1-2", "GA-1-1-2", "7/1/2"}, Brightness: Ref{"id-1-1-3", "GA-1-1-3", "1/1/3"}, BrightnessStatus: Ref{"id-1-1-4", "GA-1-1-4", "1/1/4"}}
 	f.eventually(t, "new addresses", func() bool { return f.Link(lamp).Link == want && f.saved()[lamp] == want })
 	f.eventually(t, "following", func() bool { return !f.Link(lamp).SwitchState.Waiting && f.Status().Connected })
 	f.gateway.Telegram("1/1/2", false)

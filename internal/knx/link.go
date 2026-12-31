@@ -18,25 +18,39 @@ import (
 
 // Ref refers to a datapoint of the gateway. The group address is an attribute
 // of the datapoint: it can change in ETS, while the datapoint stays the same.
+// The names in the file are those of the API of the gateway.
 type Ref struct {
-	// Datapoint is the ID in the gateway. It is "" until the gateway was asked
-	// for the address.
-	Datapoint string `json:"datapoint,omitempty"`
+	// ID is the ID in the gateway, the one that counts. It is "" until the
+	// gateway was asked for the address.
+	ID string `json:"id,omitempty"`
+	// DatapointID is the ID in the ETS export ("GA-417"). It is only there for
+	// people who read the file.
+	DatapointID string `json:"datapointId,omitempty"`
 	// Address is the last known group address ("1/2/3"); "" is no reference.
-	Address string `json:"address"`
+	Address string `json:"ga"`
 }
 
 // At refers to the datapoint that has a group address.
 func At(address string) Ref { return Ref{Address: address} }
 
 // UnmarshalJSON also reads the files of older versions, which only have the
-// group address.
+// group address, or other names. They lack the DatapointID, so they are saved
+// with the new names as soon as the gateway has told it.
 func (r *Ref) UnmarshalJSON(data []byte) error {
 	if json.Unmarshal(data, &r.Address) == nil {
 		return nil
 	}
 	type plain Ref
-	return json.Unmarshal(data, (*plain)(r))
+	file := struct {
+		*plain
+		OldID      string `json:"datapoint"`
+		OldAddress string `json:"address"`
+	}{plain: (*plain)(r)}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return err
+	}
+	r.ID, r.Address = cmp.Or(r.ID, file.OldID), cmp.Or(r.Address, file.OldAddress)
+	return nil
 }
 
 // Link holds the datapoints of a device.

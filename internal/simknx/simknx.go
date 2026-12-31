@@ -179,7 +179,7 @@ func id(address string) string { return "id-" + strings.ReplaceAll(address, "/",
 
 func resource(point *Point) map[string]any {
 	return map[string]any{"id": point.ID, "type": "datapoint", "attributes": map[string]any{"title": point.Title},
-		"meta": map[string]any{"ga": point.Address, "dpt": point.DPT, "datapointId": "GA-" + point.Address}}
+		"meta": map[string]any{"ga": point.Address, "dpt": point.DPT, "datapointId": "GA-" + strings.TrimPrefix(point.ID, "id-")}}
 }
 
 func answer(w http.ResponseWriter, status int, body any) {
