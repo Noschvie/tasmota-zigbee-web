@@ -66,7 +66,12 @@ func TestSeveralBridges(t *testing.T) {
 		`data-events="/zigbee/bridges/hall/events?page=groups"`, `data-session="/zigbee/auth/session"`)
 	page = get(handler, garage+"/").Body.String()
 	contains(t, page, "Lamp garage?ä", `hx-post="`+garage+lampPath+`/power"`)
-	lacks(t, page, "Lamp hall")
+	lacks(t, page, `/bridges/hall`+lampPath+`/power`) // only a link in the tree
+	contains(t, page, `href="/zigbee/bridges/hall`+lampPath+`"`)
+	page = get(handler, garage+lampPath).Body.String()
+	if strings.Count(page, `aria-current="page"`) < 3 { // the page in the navigation, the device in both trees
+		t.Error("the device is not marked in the tree")
+	}
 
 	form := url.Values{"csrf_token": {token(t, page)}, "power": {"off"}}
 	if w := post(handler, garage+lampPath+"/power", form); w.Code != http.StatusAccepted {
@@ -83,7 +88,7 @@ func TestSeveralBridges(t *testing.T) {
 	contains(t, get(handler, garage+"/").Body.String(), "Bridge (hall)", "Bridge (garage?ä)")
 }
 
-// The stream only carries the devices of its bridge, and the menu.
+// The stream carries the rows of its own bridge, and the tree of all.
 func TestStreamOfABridge(t *testing.T) {
 	handler, _, stores := twoBridges(t)
 	server := httptest.NewServer(handler)
@@ -109,19 +114,22 @@ func TestStreamOfABridge(t *testing.T) {
 	}
 	until("event: bridges")
 	until("event: snapshot")
+	rest := seen.Len()
 	stores[1].Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Power: ptr(false)})
 	stores[1].UpdateBridge(func(b *state.Bridge) { b.Presence, b.Ready = state.Online, true })
 	stores[0].Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Power: ptr(false)})
 	until("event: device")
-	stores[0].UpdateBridge(func(b *state.Bridge) { b.DeviceName = "Hallway" })
-	until("event: bridges")
-	if strings.Contains(seen.String(), "Lamp garage") {
-		t.Error("the stream has devices of the other bridge")
+	if strings.Contains(seen.String()[rest:], "event: device\n") && strings.Count(seen.String()[rest:], "event: device\n") != 1 {
+		t.Error("the stream has rows of the other bridge")
 	}
+	stores[1].Rename(tasmota.DeviceRef{ShortAddress: "0xE1A7", Name: "Door light"})
+	until("Door light") // only in the tree
+	stores[1].UpdateBridge(func(b *state.Bridge) { b.DeviceName = "Workshop" })
+	until("Workshop")
 }
 
-func TestOneBridgeHasNoMenu(t *testing.T) {
+func TestOneBridgeHasNoTree(t *testing.T) {
 	handler, _, _, _ := setup(t, "")
 	page := get(handler, "/").Body.String()
-	lacks(t, page, "data-bridge-list", "data-bridge-current", "/bridges/")
+	lacks(t, page, "data-bridge-tree", "data-bridge-current", "/bridges/")
 }

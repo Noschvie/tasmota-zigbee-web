@@ -52,16 +52,11 @@ templ Layout(meta PageMeta, bridge BridgeView) {
 							}
 							<span class="tb-fill"></span>
 							if len(meta.Bridges) > 0 {
-								<details class="usermenu bridgemenu" data-menu>
-									<summary class="um-btn um-plain" title="Change the bridge">
-										<span class="sr-only">Bridge:</span>
-										<span class="bm-name" data-bridge-current>{ currentBridge(meta.Bridges) }</span>
-										<span class="um-caret" aria-hidden="true">▼</span>
-									</summary>
-									<div class="um-menu">
-										@bridgeList(meta.Bridges)
-									</div>
-								</details>
+								<button class="tree-open" type="button" data-dialog="nav-drawer" aria-haspopup="dialog" title="Bridges and devices">
+									<span class="sr-only">Bridge:</span>
+									<span class="tree-open-name" data-bridge-current>{ currentBridge(meta.Bridges) }</span>
+									<span class="um-caret" aria-hidden="true">▼</span>
+								</button>
 							}
 							<details class="usermenu" data-menu>
 								@accountSummary(accountFrom(ctx))
@@ -75,6 +70,11 @@ templ Layout(meta PageMeta, bridge BridgeView) {
 						@phoneHeader(meta, accountFrom(ctx))
 					}
 				</header>
+				if len(meta.Bridges) > 0 {
+					<aside class="tree-side" data-tree-side>
+						@bridgeTree(meta.Bridges)
+					</aside>
+				}
 				<main id="main" tabindex="-1" class="main-content">
 					<div class="page-body">
 						<div class="notice warning" role="alert" data-live-lost hidden><strong>Live updates interrupted</strong>The page shows the last known state and reconnects by itself.</div>
@@ -203,8 +203,7 @@ templ navDrawer(meta PageMeta) {
 			</nav>
 			if len(meta.Bridges) > 0 {
 				<div class="dr-bridges">
-					<div class="dr-label">Bridges</div>
-					@bridgeList(meta.Bridges)
+					@bridgeTree(meta.Bridges)
 				</div>
 			}
 			<div class="dr-foot">
@@ -220,24 +219,67 @@ templ navDrawer(meta PageMeta) {
 	</dialog>
 }
 
-// bridgeList leads to the other bridges, in the top bar and in the drawer (event
-// "bridges").
-templ bridgeList(links []BridgeLink) {
-	<nav class="bridge-list" aria-label="Bridges" data-bridge-list data-current={ currentBridge(links) }>
-		for _, link := range links {
-			<a
-				class="um-item"
-				href={ siteURL(ctx, link.Path) }
-				if link.Current {
-					aria-current="true"
-				}
-			>
-				<span class={ "status-indicator", link.Indicator } aria-hidden="true"></span>
-				<span class="bl-name">{ link.Name }</span>
-				<span class="bl-state">{ link.Label }</span>
-			</a>
-		}
+// bridgeTree are the bridges with their devices, next to the page and in the
+// drawer (event "bridges"). app.js closes and opens the branches.
+templ bridgeTree(tree []BridgeNode) {
+	<nav class="tree" aria-label="Bridges and devices" data-bridge-tree data-current={ currentBridge(tree) }>
+		<ul>
+			for _, bridge := range tree {
+				<li data-branch={ bridge.Key }>
+					<div class={ "tree-row", "tree-bridge", templ.KV("current", bridge.Current) }>
+						<button class="tree-toggle" type="button" data-branch-toggle aria-expanded="true" aria-label={ "Devices of " + bridge.Name }><span aria-hidden="true">▾</span></button>
+						<a
+							class="tree-link"
+							href={ siteURL(ctx, bridge.Path) }
+							if bridge.Current {
+								aria-current="true"
+							}
+						>
+							<span class={ "status-indicator", bridge.Indicator } aria-hidden="true"></span>
+							<span class="tree-name">{ bridge.Name }</span>
+							if bridge.Label != "online" {
+								<span class="tree-state">{ bridge.Label }</span>
+							}
+						</a>
+					</div>
+					<ul>
+						for _, device := range bridge.Devices {
+							<li>
+								@deviceNode(device)
+							</li>
+						}
+						if len(bridge.Devices) == 0 {
+							<li><span class="tree-row tree-none">No devices</span></li>
+						}
+					</ul>
+				</li>
+			}
+		</ul>
 	</nav>
+}
+
+templ deviceNode(device DeviceNode) {
+	if device.Path == "" {
+		<span class="tree-row tree-device">
+			@deviceNodeText(device)
+		</span>
+	} else {
+		<a
+			class={ "tree-row", "tree-device", "tree-link", templ.KV("current", device.Current) }
+			href={ siteURL(ctx, device.Path) }
+			if device.Current {
+				aria-current="page"
+			}
+		>
+			@deviceNodeText(device)
+		</a>
+	}
+}
+
+templ deviceNodeText(device DeviceNode) {
+	<span class={ "status-indicator", device.Indicator } aria-hidden="true"></span>
+	<span class="tree-name" title={ device.Name }>{ device.Name }</span>
+	<span class="sr-only">{ device.Label }</span>
 }
 
 // statusSegments is the live part of the status bar (event "bridge").

@@ -4,7 +4,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -13,8 +12,8 @@ import (
 
 // Every bridge is a Zigbee network of its own, so the pages show one at a time.
 // A single bridge has the addresses "/", "/groups" and so on. Several have
-// "/bridges/<topic>/", "/bridges/<topic>/groups", and a menu to change between
-// them.
+// "/bridges/<topic>/", "/bridges/<topic>/groups", and a tree of all bridges with
+// their devices next to the page.
 
 type bridgePathKey struct{}
 
@@ -71,16 +70,26 @@ func withoutBridge(path string) string {
 	return "/" + parts[3]
 }
 
-// BridgeLink is an entry of the menu with the bridges.
-type BridgeLink struct {
+// BridgeNode is a bridge in the tree of the bridges and their devices.
+type BridgeNode struct {
+	Key              string // the topic
 	Name, Path       string
 	Indicator, Label string // state
-	Current          bool
+	Current          bool   // the page belongs to this bridge
+	Devices          []DeviceNode
 }
 
-// bridgeLinks leads to the same kind of page of every bridge; nil if there is
-// only one bridge.
-func (h *handler) bridgeLinks(nav string) []BridgeLink {
+// DeviceNode is a device in the tree.
+type DeviceNode struct {
+	Name, Path       string // no path while the address is unknown
+	Indicator, Label string // whether it is reachable
+	Current          bool   // the page is about this device
+}
+
+// bridgeTree lists all bridges with their devices; nil if there is only one
+// bridge. A bridge leads to the same kind of page as the current one. device is
+// the one that the page is about, or "".
+func (h *handler) bridgeTree(nav, device string) []BridgeNode {
 	if len(h.Bridges) < 2 {
 		return nil
 	}
@@ -90,35 +99,75 @@ func (h *handler) bridgeLinks(nav string) []BridgeLink {
 			path = item.Path
 		}
 	}
-	var links []BridgeLink
+	var tree []BridgeNode
+	names := map[string]int{}
 	for _, bridge := range h.Bridges {
-		current := bridge.State.Bridge()
-		view := newBridgeView(current)
-		link := BridgeLink{Name: view.Name, Path: bridgePath(bridge.Name) + path, Current: bridge.Name == h.Name,
+		snapshot := bridge.State.Snapshot()
+		view := newBridgeView(snapshot.Bridge)
+		node := BridgeNode{Key: bridge.Name, Name: view.Name, Path: bridgePath(bridge.Name) + path, Current: bridge.Name == h.Name,
 			Indicator: view.BridgeIndicator, Label: view.BridgeLabel}
-		if !current.BrokerConnected || current.BrokerError != "" {
-			link.Indicator, link.Label = view.BrokerIndicator, "broker "+view.BrokerLabel
+		if !snapshot.Bridge.BrokerConnected || snapshot.Bridge.BrokerError != "" {
+			node.Indicator, node.Label = view.BrokerIndicator, "broker "+view.BrokerLabel
 		}
-		links = append(links, link)
-	}
-	// Two bridges can have the same device name.
-	for i := range links {
-		for j := range links {
-			if i != j && links[i].Name == cmp.Or(h.Bridges[j].State.Bridge().DeviceName, h.Bridges[j].Name) {
-				links[i].Name += " (" + h.Bridges[i].Name + ")"
-				break
+		for _, d := range snapshot.Devices {
+			row := h.deviceView(d, snapshot.Bridge)
+			item := DeviceNode{Name: row.Label, Indicator: row.StatusIndicator, Label: row.StatusLabel, Current: node.Current && d.ID == device}
+			if d.IEEEAddress != "" {
+				item.Path = bridgePath(bridge.Name) + row.Path()
 			}
+			node.Devices = append(node.Devices, item)
+		}
+		names[node.Name]++
+		tree = append(tree, node)
+	}
+	for i := range tree { // two bridges can have the same device name
+		if names[tree[i].Name] > 1 {
+			tree[i].Name += " (" + tree[i].Key + ")"
 		}
 	}
-	return links
+	return tree
 }
 
-// currentBridge is the name of the current bridge in the menu.
-func currentBridge(links []BridgeLink) string {
-	for _, link := range links {
-		if link.Current {
-			return link.Name
+// currentBridge is the name of the current bridge in the tree.
+func currentBridge(tree []BridgeNode) string {
+	for _, node := range tree {
+		if node.Current {
+			return node.Name
 		}
 	}
 	return ""
+}
+
+// watchBridges wakes the returned channel when something changes at one of the
+// other bridges, until ctx ends. The tree shows them as well.
+func (h *handler) watchBridges(ctx context.Context) (<-chan struct{}, error) {
+	changed := make(chan struct{}, 1)
+	for _, bridge := range h.Bridges {
+		if bridge.Name == h.Name {
+			continue
+		}
+		sub, err := bridge.Live.Subscribe()
+		if err != nil {
+			return nil, err
+		}
+		go func() {
+			defer sub.Unsubscribe()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, open := <-sub.Wake:
+					if !open {
+						return
+					}
+					sub.Take()
+					select {
+					case changed <- struct{}{}:
+					default: // already signalled
+					}
+				}
+			}
+		}()
+	}
+	return changed, nil
 }

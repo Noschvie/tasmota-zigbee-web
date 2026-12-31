@@ -128,6 +128,62 @@ document.addEventListener("click", (event) => {
 	if (toggle) setSection(toggle.dataset.toggle, toggle.getAttribute("aria-expanded") !== "true");
 });
 
+// The tree of bridges and devices (bridgeTree in layout.templ) is on the page
+// twice: next to it and in the drawer. All branches are open at first; the
+// closed ones are kept in localStorage.
+const showTree = (() => {
+	const key = "tasmota-zigbee-closed-branches";
+	let closed = new Set();
+	try {
+		closed = new Set(JSON.parse(localStorage.getItem(key) ?? "[]"));
+	} catch {
+		// storage unavailable or damaged: everything is open
+	}
+	const show = (root) => {
+		for (const branch of root.querySelectorAll("[data-branch]")) {
+			const open = !closed.has(branch.dataset.branch);
+			branch.querySelector("[data-branch-toggle]").setAttribute("aria-expanded", String(open));
+			branch.querySelector("ul").hidden = !open;
+		}
+	};
+	show(document);
+	document.addEventListener("click", (event) => {
+		const toggle = event.target instanceof Element && event.target.closest("[data-branch-toggle]");
+		if (!toggle) return;
+		const { branch } = toggle.closest("[data-branch]").dataset;
+		if (!closed.delete(branch)) closed.add(branch);
+		try {
+			localStorage.setItem(key, JSON.stringify([...closed]));
+		} catch {
+			// the choice lasts for this page only
+		}
+		show(document);
+	});
+	// The device or the bridge of the page can be far down.
+	const side = document.querySelector("[data-tree-side]");
+	const current = side?.querySelector("[aria-current=page]") ?? side?.querySelector("[aria-current]");
+	if (current) {
+		const below = current.getBoundingClientRect().bottom - side.getBoundingClientRect().bottom;
+		if (below > 0) side.scrollTop += below + side.clientHeight / 2;
+	}
+
+	return (element) => {
+		if (!element) return;
+		show(element);
+		for (const tree of document.querySelectorAll("[data-bridge-tree]")) {
+			if (tree.isEqualNode(element)) continue;
+			// The focus stays on the same entry.
+			const controls = (root) => [...root.querySelectorAll("a, button")];
+			const same = (control) => control.getAttribute("href") ?? control.closest("[data-branch]").dataset.branch;
+			const focused = tree.contains(document.activeElement) ? same(document.activeElement) : null;
+			const next = element.cloneNode(true);
+			tree.replaceWith(next);
+			if (focused !== null) controls(next).find((control) => same(control) === focused)?.focus({ preventScroll: true });
+		}
+		for (const name of document.querySelectorAll("[data-bridge-current]")) name.textContent = element.dataset.current;
+	};
+})();
+
 // Text fields with a list to choose from (knxField in knx.templ). The server
 // searches. The list opens with a click, by typing or with the arrow down, and
 // shows everything until something is typed. Focus stays in the field.
@@ -524,15 +580,7 @@ document.addEventListener("click", (event) => {
 			const element = parse(event.data);
 			if (segments && element) segments.replaceWith(element);
 		});
-		source.addEventListener("bridges", (event) => {
-			const element = parse(event.data);
-			if (!element) return;
-			// Unchanged, a list stays: its links keep the focus.
-			for (const list of document.querySelectorAll("[data-bridge-list]")) {
-				if (!list.isEqualNode(element)) list.replaceWith(element.cloneNode(true));
-			}
-			for (const name of document.querySelectorAll("[data-bridge-current]")) name.textContent = element.dataset.current;
-		});
+		source.addEventListener("bridges", (event) => showTree(parse(event.data)));
 		source.addEventListener("bridge-line", (event) => {
 			const line = document.getElementById("bridge-line");
 			const element = parse(event.data);

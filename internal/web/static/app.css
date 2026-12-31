@@ -309,22 +309,84 @@ summary.um-badge, summary.um-plain { padding-left: 8px; }
 	.seg button[aria-pressed="true"]:hover { background: var(--surface-3); }
 }
 
-/* Menu with the bridges, only if there are several */
-.bm-name { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bridgemenu .um-menu { width: 320px; max-height: calc(100dvh - 80px); overflow: auto; }
-/* A tablet in portrait has no room for the menu and the brand name. */
-@media (min-width: 45rem) and (max-width: 63.99rem) {
-	.tb-in:has(.bridgemenu) { gap: 12px; }
-	.tb-in:has(.bridgemenu) .brand-name { display: none; }
+/* Tree of the bridges and their devices, only if there are several bridges.
+   From 64rem on it is next to the page, below it is in the drawer: the button
+   with the name of the bridge opens it, on a phone the one of the navigation. */
+.tree ul { margin: 0; padding: 0; list-style: none; }
+.tree > ul > li + li { margin-top: 8px; }
+.tree-row { display: flex; min-width: 0; min-height: var(--ctl-sm); align-items: center; border-radius: 6px; font-size: var(--fs-ui); }
+.tree-bridge { font-weight: 600; }
+.tree-toggle {
+	display: grid;
+	width: 28px;
+	height: var(--ctl-sm);
+	flex: none;
+	place-items: center;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--muted);
+	font-size: var(--fs-ui);
+	cursor: pointer;
 }
-.bridge-list { display: flex; flex-direction: column; gap: 2px; }
-.bridge-list .um-item { gap: 9px; flex: none; }
-.bridge-list .um-item[aria-current] { background: var(--accent-soft); color: var(--accent-fg); font-weight: 500; }
-.bl-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bl-state { flex: none; color: var(--muted); font-size: var(--fs-small); }
-.dr-bridges { flex: none; max-height: 40%; margin-top: 12px; padding-top: 12px; overflow: auto; border-top: 1px solid var(--line); }
-.dr-label { padding: 0 10px 6px; color: var(--muted); font-size: var(--fs-small); font-weight: 500; }
-.dr-bridges .um-item { height: 44px; border-radius: 8px; font-size: var(--fs-base); }
+.tree-toggle[aria-expanded="false"] > span { transform: rotate(-90deg); }
+.tree-link { color: var(--ink); }
+.tree-bridge > .tree-link { display: flex; min-width: 0; height: 100%; min-height: var(--ctl-sm); flex: 1; align-items: center; gap: 9px; padding-right: 10px; }
+.tree-device { gap: 9px; padding: 0 10px 0 46px; }
+.tree-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-state { flex: none; color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
+.tree-none { padding-left: 46px; color: var(--subtle); }
+.tree-bridge.current .tree-link { color: var(--accent-fg); }
+.tree-device.current { background: var(--accent-soft); color: var(--accent-fg); font-weight: 500; }
+.tree-link:focus-visible, .tree-toggle:focus-visible, .tree-open:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-inside-offset); outline-width: var(--focus-inside-width); }
+@media (hover: hover) { .tree-link:not(.current):hover, .tree-toggle:hover { border-radius: 6px; background: var(--surface-soft); } }
+.tree-side { display: none; }
+.tree-open {
+	display: flex;
+	height: var(--ctl);
+	min-width: 0;
+	align-items: center;
+	gap: 8px;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--surface);
+	color: var(--ink);
+	font-size: var(--fs-ui);
+	font-weight: 500;
+	cursor: pointer;
+}
+.tree-open-name { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Positioned, otherwise its hidden texts make the drawer scroll as well. */
+.dr-bridges { position: relative; min-height: 180px; flex: 1 1 auto; margin-top: 12px; padding-top: 12px; overflow: auto; border-top: 1px solid var(--line); }
+.dr:has(> .dr-bridges) > nav { flex: none; }
+@media (min-width: 64rem) {
+	.app-shell:has(> .tree-side) { --tree-w: 264px; position: relative; }
+	.tree-side {
+		position: absolute;
+		z-index: 5;
+		top: var(--header-h);
+		bottom: var(--sb-h);
+		left: 0;
+		display: block;
+		width: var(--tree-w);
+		padding: 12px 8px;
+		overflow: auto;
+		overscroll-behavior: contain;
+		border-right: 1px solid var(--line);
+		background: var(--surface);
+	}
+	.tree-side ~ .main-content { margin-left: var(--tree-w); }
+	.tree-open { display: none; }
+}
+/* A tablet in portrait has no room for the button and the brand name; the pages
+   are in the top bar already. */
+@media (min-width: 45rem) and (max-width: 63.99rem) {
+	.tb-in:has(.tree-open) { gap: 12px; }
+	.tb-in:has(.tree-open) .brand-name { display: none; }
+	.drawer .dr:has(> .dr-bridges) > nav { display: none; }
+}
 
 /* Phone header, navigation drawer and account sheet (S-6a), ported from
    TasmoFleet (commit 7431709). Only with JavaScript (html.js, theme.js);
@@ -997,4 +1059,10 @@ dialog.dialog::backdrop { background: var(--backdrop); }
 	.control > .state-line, .control > .control-value ~ .state-line { grid-column: 1 / -1; }
 	a.device-name { position: relative; }
 	a.device-name::before { position: absolute; inset: -10px 0; content: ""; } /* 44 px to touch */
+}
+
+/* With the tree, a tablet in landscape leaves the page the width it has in portrait. */
+@media (min-width: 64rem) and (max-width: 74.99rem) {
+	.tree-side ~ .main-content .col-address, .tree-side ~ .main-content .col-read { display: none; }
+	.tree-side ~ .main-content .panel-grid { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
 }

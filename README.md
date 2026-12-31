@@ -74,9 +74,11 @@ TASMOTA_TOPIC=tasmota_A1B2C3,tasmota_D4E5F6
 ```
 
 All bridges use the same MQTT broker, `FullTopic` and prefixes. Each has a Zigbee network of its own, so every page shows
-one bridge: its devices, groups, map, pairing and commands. A menu in the header, on a phone in the navigation, changes
-the bridge and shows which ones are online. The addresses then contain the topic (`/bridges/tasmota_A1B2C3/`); others
-lead to the first bridge of the list. With one bridge there is neither a menu nor a longer address.
+one bridge: its devices, groups, map, pairing and commands. A tree next to the page lists
+all bridges with their devices and shows what is online or reachable. A bridge in it opens the same kind of page for that
+bridge, a device its own page. On narrow screens, the button with the name of the bridge opens the tree; on a phone it is
+in the navigation. The addresses then contain the topic (`/bridges/tasmota_A1B2C3/`); others
+lead to the first bridge of the list. With one bridge there is neither a tree nor a longer address.
 
 KNX uses one connection for all bridges. One group address can switch devices of several bridges.
 
