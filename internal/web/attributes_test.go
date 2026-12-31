@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
+	"github.com/noschvie/tasmota-zigbee-web/internal/state"
 	"github.com/noschvie/tasmota-zigbee-web/internal/tasmota"
 )
 
@@ -24,6 +26,40 @@ func TestReadings(t *testing.T) {
 	lacks(t, body, "/power") // it runs on a battery, and nothing says that it can be switched
 	// A lamp has no readings.
 	lacks(t, get(handler, lampPath).Body.String(), `aria-label="Readings"`)
+}
+
+// Some models report the contact in their housing as an attribute of the
+// manufacturer instead of the tamper bit of the zone status.
+func TestHousing(t *testing.T) {
+	const id, open, closed = "0x0000000000000002", "Tampered with", "Closed"
+	for name, test := range map[string]struct {
+		model, attribute, tamper string
+		want                     string // "" for no reading
+	}{
+		"open":          {"SNZB-04P", "1", "0", open},
+		"closed":        {"SNZB-04P", "0", "0", closed},
+		"not reported":  {"SNZB-04P", "", "0", ""},
+		"other model":   {"TRVZB", "1", "", ""},
+		"zone status":   {"Other", "", "1", open},
+		"zone status 0": {"Other", "", "0", closed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := &handler{Dependencies: Dependencies{Location: time.UTC}}
+			var values []state.Value
+			for name, text := range map[string]string{"FC11/2000": test.attribute, "Tamper": test.tamper} {
+				if text != "" {
+					values = append(values, state.Value{Value: tasmota.Value{Endpoint: 1, Name: name, Text: text}})
+				}
+			}
+			views, _ := h.readingViews(state.Device{ID: id, Model: test.model, Values: values})
+			if test.want == "" && len(views) == 0 {
+				return
+			}
+			if len(views) != 1 || views[0].Label != "Housing" || views[0].Text != test.want {
+				t.Errorf("%+v", views)
+			}
+		})
+	}
 }
 
 func TestAttributeDialogs(t *testing.T) {
