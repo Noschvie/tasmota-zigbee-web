@@ -338,3 +338,18 @@ func TestEventsOfPages(t *testing.T) {
 		t.Errorf("events without page: %d", code)
 	}
 }
+
+// A battery device that missed a request is asleep, not broken.
+func TestSleepingDeviceState(t *testing.T) {
+	handler, store, _, _ := setup(t, "")
+	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Reachable: ptr(false)})
+	contains(t, get(handler, lampPath).Body.String(), "Not reachable")
+	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Values: []tasmota.Value{{Endpoint: 1, Name: "BatteryPercentage", Text: "80"}}})
+	for _, path := range []string{"/", lampPath} {
+		body := get(handler, path).Body.String()
+		contains(t, body, "Asleep")
+		lacks(t, body, "Not reachable")
+	}
+	store.Report(tasmota.DeviceReport{ShortAddress: "0xE1A7", Reachable: ptr(true)})
+	lacks(t, get(handler, lampPath).Body.String(), "Asleep")
+}

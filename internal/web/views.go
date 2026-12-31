@@ -160,6 +160,9 @@ func (h *handler) deviceView(d state.Device, b state.Bridge) DeviceView {
 		view.StatusIndicator, view.StatusLabel = "", "Reachable"
 		if !*d.Reachable {
 			view.StatusIndicator, view.StatusLabel = "fail", "Not reachable"
+			if d.Sleeps() { // it only missed a request, which is normal
+				view.StatusIndicator, view.StatusLabel = "muted", "Asleep"
+			}
 		}
 	}
 	if d.LinkQuality != nil {
