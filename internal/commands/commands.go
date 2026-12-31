@@ -520,6 +520,17 @@ func deviceProblem(err error) string {
 	return sentence(err)
 }
 
+// problemOf is the deviceProblem of a known device. A battery device that does
+// not answer is most likely not broken, so the text says how to reach it.
+func (s *Service) problemOf(id string, err error) string {
+	if errors.Is(err, ErrTimeout) {
+		if device, _, ok := s.store.Device(id); ok && device.Sleeps() {
+			return "No answer: the device is probably asleep. Press its button briefly, then try again right away."
+		}
+	}
+	return deviceProblem(err)
+}
+
 // sentence turns an error into a text for the page.
 func sentence(err error) string {
 	text := err.Error()

@@ -418,14 +418,14 @@ func (s *Service) actionThen(id string, kind state.CommandKind, timeout time.Dur
 	}
 	go func() {
 		err := <-result
-		problem := deviceProblem(err)
+		problem := s.problemOf(id, err)
 		if errors.Is(err, ErrTimeout) {
 			if text := onTimeout(); text != "" {
 				problem = text
 			}
 		}
 		if err == nil {
-			problem = deviceProblem(then())
+			problem = s.problemOf(id, then())
 		}
 		s.store.EndCommand(id, problem)
 	}()

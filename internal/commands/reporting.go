@@ -26,7 +26,7 @@ func (s *Service) deviceTask(id string, kind state.CommandKind, run func() error
 	case !s.store.BeginCommand(id, kind):
 		return ErrBusy
 	}
-	go func() { s.store.EndCommand(id, deviceProblem(run())) }()
+	go func() { s.store.EndCommand(id, s.problemOf(id, run())) }()
 	return nil
 }
 
