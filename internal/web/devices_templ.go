@@ -273,7 +273,7 @@ func devicesLive(view DevicesView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</p><div class=\"table-scroll\"><table class=\"device-table\"><thead><tr><th>DEVICE</th><th class=\"col-address\">ADDRESS</th><th>STATUS</th><th class=\"col-signal\">SIGNAL</th><th>STATE</th></tr></thead> <tbody data-device-rows>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</p><div class=\"table-scroll\"><table class=\"device-table device-list\"><thead><tr><th>DEVICE</th><th class=\"col-address\">ADDRESS</th><th class=\"col-status\">STATUS</th><th class=\"col-signal\">SIGNAL</th><th class=\"col-state\">STATE</th></tr></thead> <tbody data-device-rows>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

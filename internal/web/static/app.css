@@ -779,6 +779,15 @@ a.status-segment:focus-visible { outline: var(--focus-ring); outline-offset: var
 .notice.warning { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
 .notice[hidden] { display: none; }
 .device-table td { vertical-align: middle; }
+/* The columns of the device list have fixed widths, with room for the longest
+   usual text: otherwise all of them move when a value changes. The name gets
+   the rest. */
+.device-list { min-width: 352px; table-layout: fixed; }
+.device-list .col-address { width: 180px; }
+.device-list .col-status { width: 136px; }
+.device-list .col-signal { width: 82px; }
+.device-list .col-state { width: 296px; }
+.device-list .device-name, .device-list .cell-sub { overflow-wrap: anywhere; }
 .device-name { display: block; width: fit-content; color: var(--ink); font-size: var(--fs-body); font-weight: 500; }
 .cell-sub { display: block; color: var(--subtle); font-size: var(--fs-small); }
 .device-address { color: var(--muted); font-family: var(--font-mono), monospace; font-size: var(--fs-meta); white-space: nowrap; }
@@ -816,6 +825,8 @@ a.device-name { color: var(--accent-fg); }
 }
 @media (max-width: 44.99rem) {
 	.col-signal { display: none; }
+	.device-list .col-status { width: 120px; }
+	.device-list .col-state { width: 132px; }
 	.device-table th, .device-table td { padding-right: 8px; padding-left: 8px; }
 	.segment[type="submit"] { min-width: 44px; }
 	.power { min-width: 0; }

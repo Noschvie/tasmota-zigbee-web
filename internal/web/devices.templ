@@ -39,14 +39,14 @@ templ devicesLive(view DevicesView) {
 		<section class="panel table-panel" aria-label="Devices">
 			<p class="empty-hint">{ view.EmptyText() }</p>
 			<div class="table-scroll">
-				<table class="device-table">
+				<table class="device-table device-list">
 					<thead>
 						<tr>
 							<th>DEVICE</th>
 							<th class="col-address">ADDRESS</th>
-							<th>STATUS</th>
+							<th class="col-status">STATUS</th>
 							<th class="col-signal">SIGNAL</th>
-							<th>STATE</th>
+							<th class="col-state">STATE</th>
 						</tr>
 					</thead>
 					<tbody data-device-rows>

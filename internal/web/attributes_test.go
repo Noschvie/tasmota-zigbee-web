@@ -20,7 +20,7 @@ func TestReadings(t *testing.T) {
 	store.Report(tasmota.DeviceReport{ShortAddress: "0x0002", IEEEAddress: id, Live: true, Values: []tasmota.Value{
 		{Endpoint: 1, Name: "BatteryPercentage", Text: "87"}, {Endpoint: 1, Name: "Contact", Text: "1"},
 		{Endpoint: 1, Name: "Odd", Text: "<i>"}, {Endpoint: 1, Name: "Temperature", Text: "21.72"}}})
-	contains(t, get(handler, "/").Body.String(), "21.72 °C · Open")
+	contains(t, get(handler, "/").Body.String(), "21.72\u00a0°C · Open")
 	body := get(handler, "/devices/"+id).Body.String()
 	contains(t, body, `aria-label="Readings"`, "21.72 °C", "87 %", "Contact", "&lt;i&gt;")
 	lacks(t, body, "/power") // it runs on a battery, and nothing says that it can be switched
@@ -37,8 +37,8 @@ func TestHousing(t *testing.T) {
 		want                     string // "" for no reading
 		summary                  string // in the device list
 	}{
-		"open":          {"SNZB-04P", "1", "0", open, "Housing tampered with"},
-		"closed":        {"SNZB-04P", "0", "0", closed, "Housing closed"},
+		"open":          {"SNZB-04P", "1", "0", open, "Housing\u00a0open"},
+		"closed":        {"SNZB-04P", "0", "0", closed, "Housing\u00a0closed"},
 		"not reported":  {"SNZB-04P", "", "0", "", ""},
 		"other model":   {"TRVZB", "1", "", "", ""},
 		"zone status":   {"Other", "", "1", open, ""},
