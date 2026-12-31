@@ -100,9 +100,12 @@ func (h *handler) readingViews(d state.Device) (views []ReadingView, summary str
 				// Only for models known to have a contact in the housing: others
 				// report the bit of the zone status without having one. The
 				// label tells it from the contact of the door.
-				short = append(short, r.label+" "+strings.ToLower(view.Text))
+				short = append(short, r.label+" "+map[bool]string{true: "open", false: "closed"}[view.Text == r.on])
 			}
 		}
+	}
+	for i, text := range short {
+		short[i] = strings.ReplaceAll(text, " ", "\u00a0") // break lines only between values
 	}
 	return views, strings.Join(short[:min(len(short), 4)], " · ")
 }

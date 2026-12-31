@@ -18,7 +18,7 @@ gateway.
 | Setting the color temperature | Not confirmed yet |
 | Pairing and removing devices | Confirmed |
 | Renaming and probing devices | Not confirmed yet |
-| Sensor readings: contact of a door sensor | Confirmed |
+| Sensor readings: contact and housing of a door sensor | Confirmed |
 | Other sensor readings, reading and writing attributes | Not confirmed yet |
 | Groups and scenes | Not confirmed yet |
 | Reporting and bindings | Not confirmed yet |
