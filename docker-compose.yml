@@ -1,11 +1,11 @@
 # tasmota-zigbee-web - settings in .env (see .env.example)
 #
-#   docker compose up -d --build     # build from this checkout
 #   docker compose pull && docker compose up -d     # image from GHCR
+#   docker compose up -d --build     # build from this checkout
 
 services:
   tasmota-zigbee-web:
-    image: ghcr.io/noschvie/tasmota-zigbee-web:${IMAGE_TAG:-main}
+    image: ghcr.io/noschvie/tasmota-zigbee-web:${IMAGE_TAG:-latest}
     build:
       context: .
     container_name: tasmota-zigbee-web

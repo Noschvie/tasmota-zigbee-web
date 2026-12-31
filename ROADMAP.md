@@ -41,7 +41,7 @@ gateway.
 
 The order is not decided.
 
-- Automated browser tests, tests of reconnects and outages, and a first release with a version number.
+- Automated browser tests, and tests of reconnects and outages.
 - Restricted rights (ACL) for the MQTT user.
 - JSON API for other programs.
 - Help with the configuration of devices, based on the device descriptions of Zigbee2MQTT.
