@@ -181,6 +181,7 @@ shows nothing until you press "Read", and forgets it with a restart of the progr
 - Not every device lists its bindings. A binding to a device that the bridge does not know cannot be removed here.
 - A battery device only answers while it is awake. Press its button briefly right before; holding it can start pairing.
   If it does not answer, the page says that it is probably asleep. That is no fault: it still sends its own reports.
+  Its state is then "Asleep" instead of "Not reachable" until its next message. An empty battery looks the same.
 
 ### Groups and scenes
 
