@@ -95,7 +95,10 @@ func start(t *testing.T, links Links, prepare func(*Module, *simknx.Gateway), br
 		simknx.Point{Address: "1/1/4", DPT: "5.001"},
 		simknx.Point{Address: "1/1/5", DPT: "1.001"},
 		simknx.Point{Address: "1/1/6", DPT: "9.001", Seen: true},
-		simknx.Point{Address: "1/1/7", DPT: "3.007", Seen: true})
+		simknx.Point{Address: "1/1/7", DPT: "3.007", Seen: true},
+		simknx.Point{Address: "1/2/1", DPT: "1.019"},
+		simknx.Point{Address: "1/2/2", DPT: "openClose"},
+		simknx.Point{Address: "1/2/3", DPT: "1.005"})
 	server := httptest.NewServer(gateway)
 	t.Cleanup(server.Close)
 	address, _ := url.Parse(server.URL)
@@ -302,6 +305,49 @@ func TestDimmingInTheWrongOrder(t *testing.T) {
 	if calls := f.commands.made(); slices.Contains(calls, "dim true 100") {
 		t.Errorf("calls = %v", calls)
 	}
+}
+
+// The data type decides which value means "open".
+func TestContacts(t *testing.T) {
+	const door = "0x000D6F00AABBCC09"
+	f := start(t, nil, nil)
+	report := func(name, text string) {
+		f.State.Report(tasmota.DeviceReport{ShortAddress: "0x0009", IEEEAddress: door, Name: "Door", Model: "SNZB-04P", Live: true,
+			Values: []tasmota.Value{{Endpoint: 1, Name: name, Text: text}}})
+	}
+	report("BatteryPercentage", "100")
+	if err := f.SetLink(door, Link{Contact: At("1/2/1"), Housing: At("1/2/2")}); err != nil {
+		t.Fatal(err)
+	}
+	f.eventually(t, "connected", func() bool { return f.Status().Connected })
+	var want []simknx.Write // nothing before the first report
+	for _, step := range []struct{ name, text, address, value, shown string }{
+		{"Contact", "1", "1/2/1", "1", "Open (1)"}, {"Contact", "0", "1/2/1", "0", "Closed (0)"},
+		{"FC11/2000", "1", "1/2/2", "0", "Open (0)"}, {"FC11/2000", "0", "1/2/2", "1", "Closed (1)"},
+	} {
+		report(step.name, step.text)
+		report(step.name, step.text) // the sensor says it twice
+		report("Tamper", "0")        // not the housing of this model
+		want = append(want, simknx.Write{Address: step.address, Value: step.value})
+		f.written(t, want...)
+		f.eventually(t, step.shown, func() bool {
+			link := f.Link(door)
+			return link.ContactState.Value == step.shown || link.HousingState.Value == step.shown
+		})
+	}
+
+	if err := f.SetLink(door, Link{Housing: At("1/2/3")}); err != nil { // alarm
+		t.Fatal(err)
+	}
+	report("FC11/2000", "1")
+	f.eventually(t, "alarm", func() bool { return slices.Contains(f.gateway.Writes(), simknx.Write{Address: "1/2/3", Value: "1"}) })
+	if err := f.SetLink(lamp, Link{Switch: At("1/2/3")}); !errors.Is(err, commands.ErrInvalid) {
+		t.Errorf("a contact switches a lamp: %v", err)
+	}
+	if err := f.SetLink(door, Link{Contact: At("1/1/6")}); err != nil {
+		t.Fatal(err)
+	}
+	f.eventually(t, "wrong type", func() bool { return strings.Contains(f.Link(door).ContactState.Problem, "a contact needs 1.019") })
 }
 
 func TestOldTelegramIsIgnored(t *testing.T) {

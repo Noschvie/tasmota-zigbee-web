@@ -29,6 +29,7 @@ const (
 	dptSwitch     = "1.001"
 	dptBrightness = "5.001"
 	dptDimming    = "3.007"
+	dptContact    = "1.019"
 )
 
 // Commands are the actions a telegram can start.
@@ -142,8 +143,10 @@ type AddressStatus struct {
 
 // LinkStatus is the link of a device with the state of its addresses.
 type LinkStatus struct {
-	Link                                                                                 Link
-	SwitchState, SwitchStatusState, BrightnessState, BrightnessStatusState, DimmingState AddressStatus
+	Link                                                 Link
+	SwitchState, SwitchStatusState                       AddressStatus
+	BrightnessState, BrightnessStatusState, DimmingState AddressStatus
+	ContactState, HousingState                           AddressStatus
 	// Dropped says why the last telegram was not carried out.
 	Dropped string
 }
@@ -226,7 +229,8 @@ func (m *Module) link(id device) LinkStatus {
 	return LinkStatus{Link: link, Dropped: m.dropped[id],
 		SwitchState: describe(link.Switch.Address, true), SwitchStatusState: describe(link.SwitchStatus.Address, false),
 		BrightnessState: describe(link.Brightness.Address, true), BrightnessStatusState: describe(link.BrightnessStatus.Address, false),
-		DimmingState: describe(link.Dimming.Address, true)}
+		DimmingState: describe(link.Dimming.Address, true),
+		ContactState: describe(link.Contact.Address, false), HousingState: describe(link.Housing.Address, false)}
 }
 
 func (m *Module) setLink(id device, link Link) error {
@@ -599,6 +603,9 @@ func (m *Module) wrongType(name, dpt string) string {
 		if (name == link.Brightness.Address || name == link.BrightnessStatus.Address) && !suits(dpt, ForBrightness) {
 			return fmt.Sprintf("The data type is %s, but the brightness needs %s.", dpt, dptBrightness)
 		}
+		if (name == link.Contact.Address || name == link.Housing.Address) && !suits(dpt, ForSwitch) {
+			return fmt.Sprintf("The data type is %s, but a contact needs %s.", dpt, dptContact)
+		}
 		if name == link.Dimming.Address && !suits(dpt, ForDimming) {
 			return fmt.Sprintf("The data type is %s, but dimming needs %s.", dpt, dptDimming)
 		}
@@ -891,8 +898,12 @@ func (m *Module) sendChanges(ctx context.Context) (ok bool) {
 }
 
 func (m *Module) sendValue(ctx context.Context, id device, reported state.Device, link Link, name string) (ok bool) {
-	value, shown := statusValue(reported, link, name)
 	m.mu.Lock()
+	dpt := "" // not known before the gateway was asked
+	if a := m.addresses[name]; a != nil {
+		dpt = a.point.Meta.DPT
+	}
+	value, shown := statusValue(reported, link, name, dpt)
 	skip := value == "" || value == m.sent[name] || !m.status.Connected || m.links[id] != link
 	m.mu.Unlock()
 	if skip {
@@ -903,6 +914,7 @@ func (m *Module) sendValue(ctx context.Context, id device, reported state.Device
 		return true // the link has changed; resolve wakes sendStatus
 	}
 	if err == nil {
+		value, shown = statusValue(reported, link, name, point.Meta.DPT)
 		err = m.client.write(ctx, point.ID, value)
 	}
 	if ctx.Err() != nil {
@@ -954,8 +966,9 @@ func (m *Module) point(ctx context.Context, name string) (datapoint, error) {
 
 // statusValue is the reported value for the gateway and for people, "" if the
 // device has not reported it. As usual for KNX, a lamp that is off has the
-// brightness 0.
-func statusValue(d state.Device, link Link, address string) (value, shown string) {
+// brightness 0. dpt is the data type of the address: it decides about the value
+// of a contact.
+func statusValue(d state.Device, link Link, address, dpt string) (value, shown string) {
 	switch {
 	case address == link.SwitchStatus.Address && d.Power != nil:
 		if *d.Power {
@@ -967,8 +980,29 @@ func statusValue(d state.Device, link Link, address string) (value, shown string
 	case address == link.BrightnessStatus.Address && d.Dimmer != nil:
 		percent := tasmota.DimmerPercent(*d.Dimmer)
 		return strconv.Itoa(percent), fmt.Sprintf("%d %%", percent)
+	case address == link.Contact.Address:
+		return contactValue(d.ContactOpen(), dpt)
+	case address == link.Housing.Address:
+		return contactValue(d.HousingOpen(), dpt)
 	}
 	return "", ""
+}
+
+// contactValue returns 1 for an open contact, as in DPT 1.019 (window/door) and
+// 1.005 (alarm). Only DPT 1.009 (open/close) defines 0 as open.
+func contactValue(open *bool, dpt string) (value, shown string) {
+	if open == nil {
+		return "", ""
+	}
+	number, sub, _ := parseType(dpt)
+	value, shown = "0", "Closed"
+	if *open != (number == 1 && sub == 9) {
+		value = "1"
+	}
+	if *open {
+		shown = "Open"
+	}
+	return value, fmt.Sprintf("%s (%s)", shown, value)
 }
 
 func sentence(err error) string {

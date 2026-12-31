@@ -31,7 +31,9 @@ func main() {
 		simknx.Point{Address: "1/1/4", DPT: "5.001", Title: "Desk lamp brightness status"},
 		simknx.Point{Address: "1/1/5", DPT: "1.001", Title: "New push button"},
 		simknx.Point{Address: "1/1/6", DPT: "9.001", Title: "Room temperature", Seen: true},
-		simknx.Point{Address: "1/1/7", DPT: "3.007", Title: "Desk lamp dimming", Seen: true}}
+		simknx.Point{Address: "1/1/7", DPT: "3.007", Title: "Desk lamp dimming", Seen: true},
+		simknx.Point{Address: "1/2/1", DPT: "1.019", Title: "Front door contact"},
+		simknx.Point{Address: "1/2/2", DPT: "1.005", Title: "Front door sensor housing"}}
 	for i, room := range []string{"Kitchen", "Living room", "Bedroom", "Office", "Bathroom", "Hall", "Garage", "Garden"} {
 		for j, kind := range []struct{ title, dpt string }{{"ceiling lamp switch", "switch"}, {"ceiling lamp switch status", "switch"},
 			{"ceiling lamp dimming", "dimming"}, {"ceiling lamp brightness", "scaling"}, {"ceiling lamp brightness status", "scaling"},

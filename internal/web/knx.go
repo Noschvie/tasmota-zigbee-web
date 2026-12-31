@@ -49,7 +49,7 @@ func (h *handler) knxView(d state.Device) *KNXView {
 	}
 	link := h.KNX.Link(d.ID)
 	view := &KNXView{Linked: link.Link != knx.Link{}, Dropped: link.Dropped}
-	if !view.Linked && !d.Switchable() && !d.Dimmable() {
+	if !view.Linked && !d.Switchable() && !d.Dimmable() && !d.HasContact() && !d.HasHousing() {
 		return nil
 	}
 	if status := h.KNX.Status(); !status.Connected {
@@ -73,6 +73,8 @@ func (h *handler) knxView(d state.Device) *KNXView {
 	add("Brightness", "From KNX", link.BrightnessState)
 	add("Dimming", "From KNX", link.DimmingState)
 	add("Brightness status", "To KNX", link.BrightnessStatusState)
+	add("Contact", "To KNX", link.ContactState)
+	add("Housing", "To KNX", link.HousingState)
 	return view
 }
 
@@ -85,8 +87,17 @@ func (h *handler) knxForm(w http.ResponseWriter, r *http.Request) {
 	}
 	status := h.KNX.Link(device.ID)
 	link := status.Link
-	h.render(w, r, http.StatusOK, knxFields(status, device.Dimmable() || link.Brightness.Address != "" || link.BrightnessStatus.Address != "" || link.Dimming.Address != "" || link.OnBrightness > 0))
+	// What is linked stays in the form, otherwise saving would end the link.
+	fields := KNXFields{
+		Contact:  device.HasContact() || link.Contact.Address != "",
+		Housing:  device.HasHousing() || link.Housing.Address != "",
+		Dimmable: device.Dimmable() || link.Brightness.Address != "" || link.BrightnessStatus.Address != "" || link.Dimming.Address != "" || link.OnBrightness > 0}
+	fields.Switchable = device.Switchable() || fields.Dimmable || link.Switch.Address != "" || link.SwitchStatus.Address != ""
+	h.render(w, r, http.StatusOK, knxFields(status, fields))
 }
+
+// KNXFields says which functions of a device can be linked.
+type KNXFields struct{ Switchable, Dimmable, Contact, Housing bool }
 
 // maxChoices limits the list below a field; nobody scrolls further.
 const maxChoices = 100
@@ -145,6 +156,7 @@ func (h *handler) setKNX(w http.ResponseWriter, r *http.Request) {
 			Switch: knx.At(r.PostForm.Get("switch")), SwitchStatus: knx.At(r.PostForm.Get("switch-status")),
 			Brightness: knx.At(r.PostForm.Get("brightness")), BrightnessStatus: knx.At(r.PostForm.Get("brightness-status")),
 			Dimming: knx.At(r.PostForm.Get("dimming")),
+			Contact: knx.At(r.PostForm.Get("contact")), Housing: knx.At(r.PostForm.Get("housing")),
 		})
 	})
 	if problem != "" {

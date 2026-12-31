@@ -3,7 +3,7 @@
 
 // Package knx connects Zigbee devices with KNX group addresses through the
 // Semantic KNX Gateway (github.com/Noschvie/semantic-knx-gateway): telegrams
-// switch and dim the devices, and their reported state goes back to the bus.
+// switch and dim the devices, and their reported state goes to the bus.
 package knx
 
 import (
@@ -46,6 +46,8 @@ type Link struct {
 	Brightness       Ref `json:"brightness,omitzero"`       // DPT 5.001, from the bus
 	BrightnessStatus Ref `json:"brightnessStatus,omitzero"` // DPT 5.001, to the bus
 	Dimming          Ref `json:"dimming,omitzero"`          // DPT 3.007, from the bus
+	Contact          Ref `json:"contact,omitzero"`          // DPT 1, to the bus: door or window
+	Housing          Ref `json:"housing,omitzero"`          // DPT 1, to the bus: housing of the sensor
 	// OnBrightness is the brightness in percent that a telegram to switch on
 	// sets; 0 leaves it to the device.
 	OnBrightness int `json:"onBrightness,omitempty"`
@@ -79,14 +81,16 @@ func (ls links) of(bridge string) Links {
 
 // refs are the used references of a link; they can be changed.
 func (l *Link) refs() []*Ref {
-	return slices.DeleteFunc([]*Ref{&l.Switch, &l.Brightness, &l.Dimming, &l.SwitchStatus, &l.BrightnessStatus},
+	return slices.DeleteFunc([]*Ref{&l.Switch, &l.Brightness, &l.Dimming, &l.SwitchStatus, &l.BrightnessStatus, &l.Contact, &l.Housing},
 		func(r *Ref) bool { return r.Address == "" })
 }
 
 // The group addresses of a link.
 func (l Link) commands() []string { return used(l.Switch, l.Brightness, l.Dimming) }
-func (l Link) status() []string   { return used(l.SwitchStatus, l.BrightnessStatus) }
-func (l Link) all() []string      { return slices.Concat(l.commands(), l.status()) }
+func (l Link) status() []string {
+	return used(l.SwitchStatus, l.BrightnessStatus, l.Contact, l.Housing)
+}
+func (l Link) all() []string { return slices.Concat(l.commands(), l.status()) }
 
 func used(refs ...Ref) []string {
 	var addresses []string
