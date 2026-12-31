@@ -15,6 +15,8 @@ const (
 	ClusterOnOff = "0x0006"
 	ClusterLevel = "0x0008"
 	ClusterColor = "0x0300"
+	// ClusterBattery (Power Configuration) has the state of the battery.
+	ClusterBattery = "0x0001"
 	// Groups and scenes are kept by the device itself.
 	ClusterGroups = "0x0004"
 	ClusterScenes = "0x0005"
@@ -80,6 +82,12 @@ func (d Device) HasColorTemperature() bool {
 // Such devices are sensors and remote controls, hardly ever switches.
 func (d Device) HasBattery() bool {
 	return slices.ContainsFunc(d.Values, func(v Value) bool { return strings.HasPrefix(v.Name, "Battery") })
+}
+
+// Sleeps reports whether a device probably runs on a battery and only answers
+// while it is awake. Some lamps and switches have the cluster without a battery.
+func (d Device) Sleeps() bool {
+	return d.HasBattery() || d.HasInput(ClusterBattery) && !d.HasInput(ClusterOnOff) && !d.IsLight()
 }
 
 // excluded reports whether the light type stored in the bridge rules out a

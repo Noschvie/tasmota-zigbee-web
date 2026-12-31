@@ -196,8 +196,7 @@ func TestOffline(t *testing.T) {
 }
 
 func TestBridgeWithoutAnswerAndWithOptions(t *testing.T) {
-	f := start(t)
-	f.timeouts.Query = 50 * time.Millisecond // read by the job goroutine only after the wake below
+	f := startWith(t, nil, func(_ *simbridge.Bridge, timeouts *Timeouts) { timeouts.Query = 200 * time.Millisecond })
 	f.bridge.SetMute(true)
 	f.bridge.SetOption("SetOption83", "ON")
 	f.bridge.SetOnline(true)
