@@ -46,6 +46,26 @@ type BridgeView struct {
 	OptionsText             string
 }
 
+// bridgeLead is the text before the name of the bridge in the heading of a page.
+func bridgeLead(page string) string {
+	switch page {
+	case pageDevices:
+		return "Zigbee devices of the bridge"
+	case pageGroups:
+		return "Groups of the bridge"
+	case pageGroup:
+		return "Group of the bridge"
+	case pageMap:
+		return "Zigbee network of the bridge"
+	case pagePairing:
+		return "New devices for the bridge"
+	case pageService:
+		return "Connection and commands of the bridge"
+	default:
+		return "Bridge"
+	}
+}
+
 func newBridgeView(b state.Bridge) BridgeView {
 	view := BridgeView{Name: cmp.Or(b.DeviceName, b.Name), BrokerLabel: "connected", BridgeIndicator: "muted", BridgeLabel: "unknown"}
 	view.Hostname, view.IPAddress = b.Network.Hostname, b.Network.IPAddress

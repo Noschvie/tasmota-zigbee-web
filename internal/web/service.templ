@@ -10,7 +10,7 @@ templ ServicePage(meta PageMeta, view ServiceView) {
 		<div class="page-heading">
 			<div>
 				<h1>Service</h1>
-				<p class="subtitle">Connection to the broker and the bridge, and the commands sent since the start.</p>
+				@bridgeLine(pageService, view.Bridge)
 			</div>
 		</div>
 		@serviceLive(view)

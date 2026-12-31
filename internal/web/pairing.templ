@@ -10,7 +10,7 @@ templ PairingPage(meta PageMeta, view PairingView) {
 		<div class="page-heading">
 			<div>
 				<h1>Pairing</h1>
-				<p class="subtitle">Add new devices to the Zigbee network.</p>
+				@bridgeLine(pagePairing, view.Bridge)
 			</div>
 		</div>
 		@pairingLive(view)

@@ -354,7 +354,8 @@ const showTree = (() => {
 //   device          one row of the device list (id "device-…"), new or changed
 //   device-removed  the id of a row
 //   bridge          the segments of the status bar
-//   bridge-line     name and address of the bridge above the device list
+//   bridge-line     name and address of the bridge in the heading; only on
+//                   pages whose heading is outside the live region
 // Regions and rows carry a revision: an older one never replaces a newer one.
 // Controls have ids, so the focus finds them again after an update.
 // The browser reconnects by itself after a connection loss, but gives up when

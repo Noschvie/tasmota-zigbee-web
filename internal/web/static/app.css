@@ -830,6 +830,7 @@ a.device-name { color: var(--accent-fg); }
 .button:disabled { border-color: var(--line); background: var(--surface-soft); color: var(--subtle); cursor: not-allowed; }
 @media (hover: hover) { .button:disabled:hover { filter: none; } }
 .hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.groups-hint { margin-bottom: 12px; }
 .panel-grid > .panel { min-width: 0; }
 .panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px 10px 17px; }
 .panel-heading + .empty-hint { padding-top: 0; }
@@ -862,6 +863,9 @@ a.device-name { color: var(--accent-fg); }
 .device-title .crumbs { flex: none; margin: 0; }
 .device-title h1 { margin: 0; }
 .device-facts { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 2px 0 0; padding: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; list-style: none; }
+.device-meta { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 2px; }
+.device-meta .device-facts { margin: 0; }
+.device-meta .bridge-line { font-size: var(--fs-meta); }
 .device-details .panel-heading { padding: 0; }
 .device-details .state-line { margin-top: 4px; }
 @media (min-width: 45rem) {
@@ -880,7 +884,13 @@ a.device-name { color: var(--accent-fg); }
 		padding: 0 max(var(--page-pad), calc((100% - var(--container)) / 2 + var(--page-pad)));
 		border-bottom: 1px solid var(--line);
 	}
-	.device-heading > div:first-child { min-width: 0; }
+	.device-heading > div:first-child { min-width: 0; flex: 1; container-type: inline-size; }
+	.device-meta, .device-meta .bridge-line { flex-wrap: nowrap; white-space: nowrap; }
+	.device-meta .device-facts { min-width: 0; }
+	.device-meta .bridge-line > * { flex: none; }
+	.device-meta .bridge-line > :first-child { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+	/* The line has no room for everything: the IP address is enough. */
+	@container (max-width: 46rem) { .device-meta .bridge-host:nth-child(2):not(:last-child) { display: none; } }
 	.device-title h1, .device-facts li:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.device-facts { flex-wrap: nowrap; }
 	.device-facts li { flex: none; }

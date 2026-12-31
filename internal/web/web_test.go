@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/noschvie/tasmota-zigbee-web/internal/commands"
 	"github.com/noschvie/tasmota-zigbee-web/internal/live"
@@ -290,6 +291,32 @@ func TestPower(t *testing.T) {
 	}
 	if code := get(handler, path).Code; code == http.StatusOK {
 		t.Error("GET switches a device")
+	}
+}
+
+// Every page gets the name and address of the bridge: in an event of its own,
+// or in the region if its heading is part of that.
+func TestEventsNameBridge(t *testing.T) {
+	handler, store, _, _ := setup(t, "")
+	store.UpdateBridge(func(b *state.Bridge) { b.Network.Hostname = "tasmota-hall" })
+	for query, want := range map[string]string{
+		"page=devices": "bridge-line", "page=map": "bridge-line", "page=pairing": "bridge-line", "page=service": "bridge-line",
+		"page=device&device=" + lamp: "snapshot", "page=groups": "snapshot", "page=group&group=7": "snapshot",
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, "GET", "/events?"+query, nil))
+		cancel()
+		var found []string
+		for event := range strings.SplitSeq(recorder.Body.String(), "\n\n") {
+			if strings.Contains(event, "tasmota-hall") {
+				name, _, _ := strings.Cut(strings.TrimPrefix(event, "event: "), "\n")
+				found = append(found, name)
+			}
+		}
+		if len(found) != 1 || found[0] != want {
+			t.Errorf("%s: bridge named in %v, want %s", query, found, want)
+		}
 	}
 }
 

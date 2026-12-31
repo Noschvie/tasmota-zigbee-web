@@ -24,7 +24,7 @@ templ groupsLive(view GroupsView) {
 		<div class="page-heading">
 			<div>
 				<h1>Groups</h1>
-				<p class="subtitle">Devices that are switched together. Each device remembers its groups and scenes itself.</p>
+				@bridgeLine(pageGroups, view.Bridge)
 			</div>
 			<div class="heading-actions">
 				if view.Read.Running {
@@ -46,6 +46,7 @@ templ groupsLive(view GroupsView) {
 			</div>
 		</div>
 		@bridgeNotices(view.Bridge)
+		<p class="hint groups-hint">Devices in a group are switched together. Each device remembers its groups and scenes itself.</p>
 		<section class="panel table-panel" aria-label="Groups">
 			if len(view.Groups) == 0 {
 				<p class="empty-hint">No groups known yet. Create one, or read those that the devices belong to already.</p>
@@ -218,6 +219,7 @@ templ groupLive(view GroupDetailView) {
 		<div class="page-heading">
 			<div>
 				<h1>{ view.Group.Label }</h1>
+				@bridgeLine(pageGroup, view.Bridge)
 			</div>
 			if view.Known {
 				<div class="heading-actions">

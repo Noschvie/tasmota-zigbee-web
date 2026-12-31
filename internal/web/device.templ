@@ -41,15 +41,18 @@ templ deviceLive(view DetailView) {
 					</nav>
 					<h1>{ view.Title() }</h1>
 				</div>
-				if view.Known {
-					<ul class="device-facts" aria-label="Status">
-						<li class="device-state"><span class={ "status-indicator", view.Device.StatusIndicator } aria-hidden="true"></span>{ view.Device.StatusLabel }</li>
-						if view.Device.Model != "" {
-							<li>{ view.Device.Model }</li>
-						}
-						<li>Signal { view.Device.Signal }</li>
-					</ul>
-				}
+				<div class="device-meta">
+					if view.Known {
+						<ul class="device-facts" aria-label="Status">
+							<li class="device-state"><span class={ "status-indicator", view.Device.StatusIndicator } aria-hidden="true"></span>{ view.Device.StatusLabel }</li>
+							if view.Device.Model != "" {
+								<li>{ view.Device.Model }</li>
+							}
+							<li>Signal { view.Device.Signal }</li>
+						</ul>
+					}
+					@bridgeLine(pageDevice, view.Bridge)
+				</div>
 			</div>
 			if view.Known {
 				<div class="heading-actions">
