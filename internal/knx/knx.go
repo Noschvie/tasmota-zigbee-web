@@ -417,7 +417,7 @@ func (m *Module) listen(ctx context.Context) {
 		} else {
 			delay = min(2*delay, m.timing.retryMax)
 			if ctx.Err() == nil {
-				m.Logger.Warn("no connection to the KNX gateway", "error", err.Error())
+				m.Logger.Warn("no connection to the KNX gateway", "url", m.client.URL.String(), "error", err.Error())
 			}
 			if current == nil {
 				m.setConnected(false, sentence(err))
@@ -622,7 +622,7 @@ func (m *Module) setConnected(connected bool, problem string) {
 	ids := slices.Collect(maps.Keys(m.links))
 	m.mu.Unlock()
 	if reconnected {
-		m.Logger.Info("connected to the KNX gateway", "devices", len(ids))
+		m.Logger.Info("connected to the KNX gateway", "url", m.client.URL.String(), "client", m.client.ClientID, "devices", len(ids))
 		signal(m.outdated)
 	}
 	if changed {
