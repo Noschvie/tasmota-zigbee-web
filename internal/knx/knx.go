@@ -417,7 +417,7 @@ func (m *Module) listen(ctx context.Context) {
 		} else {
 			delay = min(2*delay, m.timing.retryMax)
 			if ctx.Err() == nil {
-				m.Logger.Warn("no connection to the KNX gateway", "error", err.Error())
+				m.Logger.Warn("no connection to the KNX gateway", "url", m.client.URL.String(), "error", err.Error())
 			}
 			if current == nil {
 				m.setConnected(false, sentence(err))

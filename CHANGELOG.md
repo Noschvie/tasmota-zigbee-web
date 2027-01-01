@@ -7,7 +7,8 @@ the same day.
 
 ### Changed
 
-- **Log:** the message about the connection to the KNX gateway contains its URL and the OAuth client.
+- **Log:** the message about the connection to the KNX gateway contains its URL and the OAuth client, the
+  warning without a connection contains the URL.
 
 ## 2027-01-01
 

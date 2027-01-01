@@ -434,10 +434,25 @@ func TestWrongAddresses(t *testing.T) {
 
 func TestProblemsOfTheGateway(t *testing.T) {
 	t.Run("client", func(t *testing.T) {
-		f := start(t, Links{lamp: full}, func(m *Module, _ *simknx.Gateway) { m.client.ClientSecret = "wrong-one" })
+		var mu sync.Mutex
+		var out strings.Builder
+		logged := func() string { mu.Lock(); defer mu.Unlock(); return out.String() }
+		f := start(t, Links{lamp: full}, func(m *Module, _ *simknx.Gateway) {
+			m.client.ClientSecret = "wrong-one"
+			m.Logger = slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				return out.Write(p)
+			}), nil))
+		})
 		f.eventually(t, "problem", func() bool { return strings.Contains(f.Status().Problem, "does not accept KNX_CLIENT_ID") })
 		if strings.Contains(f.Status().Problem, "wrong-one") {
 			t.Error("the problem repeats the secret")
+		}
+		line := `msg="no connection to the KNX gateway" url=` + f.module.client.URL.String() + " error="
+		f.eventually(t, line, func() bool { return strings.Contains(logged(), line) })
+		if strings.Contains(logged(), "wrong-one") {
+			t.Error("the log repeats the secret")
 		}
 	})
 	t.Run("no write scope", func(t *testing.T) {
