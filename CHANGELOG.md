@@ -5,6 +5,8 @@ the same day.
 
 ## Unreleased
 
+## 2027-01-01
+
 First release: a web interface for the Zigbee devices of one or more Tasmota bridges. Not every function has been tested
 with real hardware yet; the [roadmap](https://github.com/Noschvie/tasmota-zigbee-web/blob/main/ROADMAP.md) shows which
 ones are confirmed.
