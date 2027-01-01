@@ -321,6 +321,12 @@ Create Release* with the version, e.g. `v2026.12.31`, or `v2026.12.31.1` for a s
 gives the entries the date, commits this to `main`, creates the tag and the GitHub release, and starts the builds of the
 Docker images. Only a release sets the image tag `latest`.
 
+### Cleanup of old images
+
+Every build of `main` leaves an image with a `sha-…` tag. To delete the old ones, run *Actions → Cleanup GHCR Images*.
+Releases, `latest` and `main` are kept, including their manifests for each platform. Deleted images cannot be pulled
+anymore.
+
 ## Acknowledgements
 
 The idea for this project comes from [domoticz-tasmota-zigbee](https://github.com/Stefano2021/domoticz-tasmota-zigbee)
