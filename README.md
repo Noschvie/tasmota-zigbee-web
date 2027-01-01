@@ -3,10 +3,9 @@
 Web interface for the Zigbee devices of one or more Tasmota bridges, e.g. a SONOFF Zigbee Bridge Pro. It needs neither
 Domoticz nor MQTT over WebSocket: one Go program talks to the MQTT broker and serves the pages.
 
-**Status:** All functions of the first version can be used in the browser, and also the readings of sensors, attributes,
-groups with scenes, a map of the network, KNX group addresses and the removal of devices. Users sign in with
-[Keycloak](#sign-in-keycloak). The sign-in can be switched off, but then everyone who reaches the port can also remove
-devices: do that **only in a trusted network**.
+**Status:** The pages control and show devices, attributes, groups with scenes, a map of the network and KNX group
+addresses. Users sign in with [Keycloak](#sign-in-keycloak). The sign-in can be switched off, but then everyone who
+reaches the port can also remove devices: do that **only in a trusted network**.
 
 Most functions have only been tested with a simulated bridge so far. The [roadmap](ROADMAP.md) shows what is
 confirmed with real hardware, what comes next and what is on hold.
@@ -32,7 +31,12 @@ All pages follow the bridge live.
 2. `cp .env.example .env`, then set `MQTT_BROKER`, `MQTT_PASSWORD` and `TASMOTA_TOPIC`, and either the variables of the
    [sign-in](#sign-in-keycloak) or `AUTH_DISABLED=true`.
 3. `mkdir -p volumes/data`, owned by UID 1000, or set `USER_ID` and `GROUP_ID`.
-4. `docker compose up -d --build`, then open `http://<host>:8092/`.
+4. `docker compose up -d`, then open `http://<host>:8092/`.
+
+This uses the image of the newest [release](https://github.com/Noschvie/tasmota-zigbee-web/releases); the
+[changelog](CHANGELOG.md) lists the changes. To update, run `docker compose pull && docker compose up -d`. `IMAGE_TAG` in
+`.env` selects another image: a release such as `2026.12.31`, or `main` for the current, unreleased state. The status bar
+shows the running version. `docker compose up -d --build` builds the image from the checkout instead.
 
 If Mosquitto runs in a container, both need a common Docker network (see the end of `docker-compose.yml`).
 
@@ -309,6 +313,13 @@ go run ./e2e/simknx 127.0.0.1:3000
 | `internal/files` | Files with clusters, groups and KNX addresses |
 | `internal/live`, `internal/web` | Event stream, pages and actions |
 | `internal/simbridge`, `internal/simknx`, `internal/simkeycloak` | Simulated bridge, KNX gateway and Keycloak for tests |
+
+### Release
+
+Add notable changes to "Unreleased" in [CHANGELOG.md](CHANGELOG.md) with the pull request. For a release, run *Actions →
+Create Release* with the version, e.g. `v2026.12.31`, or `v2026.12.31.1` for a second one on the same day. The workflow
+gives the entries the date, commits this to `main`, creates the tag and the GitHub release, and starts the builds of the
+Docker images. Only a release sets the image tag `latest`.
 
 ## Acknowledgements
 

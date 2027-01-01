@@ -20,3 +20,4 @@ Dockerfile text eol=lf
 *.jpg binary
 *.woff2 binary
 *_templ.go linguist-generated=true
+*.sh text eol=lf
