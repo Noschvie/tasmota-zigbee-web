@@ -622,7 +622,7 @@ func (m *Module) setConnected(connected bool, problem string) {
 	ids := slices.Collect(maps.Keys(m.links))
 	m.mu.Unlock()
 	if reconnected {
-		m.Logger.Info("connected to the KNX gateway", "devices", len(ids))
+		m.Logger.Info("connected to the KNX gateway", "url", m.client.URL.String(), "client", m.client.ClientID, "devices", len(ids))
 		signal(m.outdated)
 	}
 	if changed {

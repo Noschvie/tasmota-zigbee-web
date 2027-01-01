@@ -5,6 +5,10 @@ the same day.
 
 ## Unreleased
 
+### Changed
+
+- **Log:** the message about the connection to the KNX gateway contains its URL and the OAuth client.
+
 ## 2027-01-01
 
 First release: a web interface for the Zigbee devices of one or more Tasmota bridges. Not every function has been tested

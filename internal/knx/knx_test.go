@@ -211,6 +211,12 @@ func TestDebugLog(t *testing.T) {
 	})
 	f.following(t, "1/1/1")
 	f.following(t, "1/1/7")
+	mu.Lock()
+	connected := out.String()
+	mu.Unlock()
+	if line := `msg="connected to the KNX gateway" url=` + f.module.client.URL.String() + " client=" + simknx.ClientID + " devices=1"; !strings.Contains(connected, line) {
+		t.Errorf("%s is missing in the log:\n%s", line, connected)
+	}
 	for _, step := range []struct {
 		address string
 		value   any
@@ -226,6 +232,11 @@ func TestDebugLog(t *testing.T) {
 		for _, line := range step.lines {
 			f.eventually(t, line, func() bool { mu.Lock(); defer mu.Unlock(); return strings.Contains(out.String(), line) })
 		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Contains(out.String(), simknx.ClientSecret) {
+		t.Error("the client secret is in the log")
 	}
 }
 
